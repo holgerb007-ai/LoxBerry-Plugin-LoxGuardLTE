@@ -1,0 +1,16 @@
+{
+  "general": { "enabled": false },
+  "watchdog": {
+    "interval_seconds": 30,
+    "fail_threshold": 4,
+    "targets": ["1.1.1.1:53", "9.9.9.9:53", "https://www.google.com/generate_204"]
+  },
+  "modem": { "index": "auto", "sim_pin": "" },
+  "recipients": [],
+  "messages": {
+    "offline": "LoxGuard: Internet ausgefallen seit {since}.",
+    "online": "LoxGuard: Internet wieder da nach {duration}."
+  },
+  "limits": { "max_sms_per_hour": 10 },
+  "mqtt": { "base_topic": "loxguard" }
+}

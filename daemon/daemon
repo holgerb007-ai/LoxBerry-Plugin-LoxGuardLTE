@@ -1,0 +1,8 @@
+#!/bin/bash
+# Started by LoxBerry as root at boot. Runs the LoxGuard daemon as user loxberry.
+PLUGINNAME=REPLACELBPPLUGINDIR
+. /etc/environment
+pkill -f "bin/plugins/$PLUGINNAME/loxguard.py" 2>/dev/null
+mkdir -p "$LBHOMEDIR/log/plugins/$PLUGINNAME" && chown loxberry:loxberry "$LBHOMEDIR/log/plugins/$PLUGINNAME"
+su loxberry -s /bin/bash -c "nohup python3 $LBHOMEDIR/bin/plugins/$PLUGINNAME/loxguard.py >/dev/null 2>&1 &"
+exit 0

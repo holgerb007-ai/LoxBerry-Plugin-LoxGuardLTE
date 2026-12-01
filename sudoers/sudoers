@@ -1,0 +1,2 @@
+# Allow the LoxGuard daemon and web UI (user loxberry) to talk to ModemManager.
+%loxberry ALL = NOPASSWD: /usr/bin/mmcli

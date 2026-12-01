@@ -1,0 +1,5 @@
+#!/bin/bash
+# Runs as root on uninstall (not on update). Stop the daemon.
+pkill -f "bin/plugins/REPLACELBPPLUGINDIR/loxguard.py" 2>/dev/null
+echo "<OK> LoxGuard daemon stopped"
+exit 0
