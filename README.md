@@ -20,7 +20,7 @@ LoxBerry-4-Plugin für Notfall-Benachrichtigungen über Mobilfunk (LTE), wenn da
 
 Getestet wird mit Raspberry Pi 5 + Mcuzone M4GUSB (Modul NL668-EU, USB). Jedes Modem, das von ModemManager unterstützt wird, sollte funktionieren.
 
-**Stromversorgung (Empfehlung):** Damit die Alarmierung auch bei Stromausfall funktioniert, LoxBerry und Modem über die **Loxone Power Supply & Backup** versorgen. Ein DC/DC-Wandler (24 V auf 5 V, für den Raspberry Pi 5 mindestens 5 A) speist den Pi aus der 24-V-Schiene, die über den Akku gepuffert ist.
+**Stromversorgung (Empfehlung):** Damit die Alarmierung auch bei Stromausfall funktioniert, LoxBerry und Modem über die **Loxone Power Supply & Backup** mit Backup-Batterien (3x 12 V) versorgen. Ein DC/DC-Wandler (24 V auf 5 V, für den Raspberry Pi 5 mindestens 5 A) speist den Pi aus der 24-V-Schiene, die über den Akku gepuffert ist.
 
 ## Installation (Entwicklung)
 
