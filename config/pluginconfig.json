@@ -12,7 +12,10 @@
   "builtin": {},
   "alarms": [],
   "recipients": [],
-  "groups": ["Familie"],
+  "groups": [
+    {"name": "Familie", "min_priority": "info", "can_ack": true},
+    {"name": "Nachbarn", "min_priority": "kritisch", "can_ack": false}
+  ],
   "language": "auto",
   "messages": {"prefix": "LoxGuard:", "combined": ""},
   "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},

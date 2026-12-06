@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon (v0.4.0-beta.2).
+"""LoxGuard LTE daemon (v0.4.0-beta.3).
 
 Alarm system for LoxBerry: every SMS is the result of a confirmed state change
 of a defined alarm (normal -> suspect -> alarm -> clear). Manual SMS from
@@ -83,7 +83,10 @@ DEFAULTS = {
     "builtin": {},
     "alarms": [],
     "recipients": [],
-    "groups": ["Familie"],
+    # groups carry the rights: which alarms their members receive (min_priority) and
+    # whether they may acknowledge by SMS. Recipients get the rights of their groups.
+    "groups": [{"name": "Familie", "min_priority": "info", "can_ack": True},
+               {"name": "Nachbarn", "min_priority": "kritisch", "can_ack": False}],
     "language": "auto",
     "messages": {"prefix": "LoxGuard:", "combined": ""},
     "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
@@ -180,6 +183,7 @@ def load_config():
     cfg = merge(DEFAULTS, raw)
     cfg["builtin"] = {k: merge(v, (raw.get("builtin") or {}).get(k)) for k, v in BUILTIN.items()}
     cfg["alarms"] = [merge(CUSTOM_DEFAULTS, a) for a in raw.get("alarms", []) if a.get("id")]
+    cfg["groups"] = normalize_groups(cfg.get("groups"))
     lang = resolve_language(cfg.get("language"))
     T = TEXTS[lang]
     cfg["lang"] = lang
@@ -190,6 +194,20 @@ def load_config():
     cfg["messages"]["combined"] = own_or_default(cfg["messages"].get("combined"), T["combined"])
     cfg["ack"]["hint"] = own_or_default(cfg["ack"].get("hint"), T["ack_hint"])
     return cfg
+
+
+def normalize_groups(groups):
+    """Groups as dicts; plain names (config of 0.3/0.4-beta.1) get full rights."""
+    out = []
+    for g in groups or []:
+        if isinstance(g, str):
+            g = {"name": g}
+        if not isinstance(g, dict) or not str(g.get("name", "")).strip():
+            continue
+        out.append({"name": str(g["name"]).strip(),
+                    "min_priority": g.get("min_priority") if g.get("min_priority") in PRIO else "info",
+                    "can_ack": bool(g.get("can_ack", True))})
+    return out
 
 
 def fmt_duration(seconds):
@@ -556,13 +574,33 @@ class LoxGuard:
             elif wanted_groups is not None:
                 if not wanted_groups & {g.lower() for g in r.get("groups", [])}:
                     continue
-            if respect_min and names is None and PRIO.get(priority, 1) > PRIO.get(r.get("min_priority", "info"), 2):
-                continue  # recipient only wants more important alarms
+            if respect_min and names is None and not self.receives(r, priority):
+                continue  # recipient's groups only get more important alarms
             out.append(r)
         return sorted(out, key=lambda r: int(r.get("order") or 999))
 
+    def member_groups(self, r):
+        mine = {str(g).strip().lower() for g in r.get("groups", [])}
+        return [g for g in self.cfg["groups"] if g["name"].lower() in mine]
+
+    def receives(self, r, priority):
+        """Recipient gets alarms of this priority if one of its groups does (no group = everything)."""
+        if "min_priority" in r and PRIO.get(priority, 1) > PRIO.get(r["min_priority"], 2):
+            return False  # recipient setting from 0.3 / 0.4-beta.1, dropped on the next save
+        gs = self.member_groups(r)
+        if not gs:
+            return True
+        return any(PRIO.get(priority, 1) <= PRIO[g["min_priority"]] for g in gs)
+
+    def can_ack(self, r):
+        """Recipient may acknowledge by SMS if one of its groups may (no group = yes)."""
+        if not r.get("enabled", True):
+            return False
+        gs = self.member_groups(r)
+        return not gs or any(g["can_ack"] for g in gs)
+
     # ---------------------------------------------------------- queue
-    def enqueue(self, reason, priority, recipients, text):
+    def enqueue(self, reason, priority, recipients, text, count_event=True):
         """Queue one SMS per recipient. Lower priority number and lower recipient order go first."""
         if not recipients:
             log.warning("%s: no recipients for: %s", reason, text)
@@ -570,11 +608,12 @@ class LoxGuard:
             return
         now = time.time()
         self.events = [t for t in self.events if now - t < 3600]
-        if priority != "kritisch" and len(self.events) >= int(self.cfg["limits"]["max_events_per_hour"]):
+        if count_event and priority != "kritisch" and len(self.events) >= int(self.cfg["limits"]["max_events_per_hour"]):
             log.warning("event limit reached, %s dropped", reason)
             history("ratelimit", reason=reason, text=text)
             return
-        self.events.append(now)
+        if count_event:
+            self.events.append(now)
         prefix = self.cfg["messages"].get("prefix", "")
         text = (prefix + " " + text).strip() if prefix else text
         for r in recipients:
@@ -693,9 +732,9 @@ class LoxGuard:
         return [a for a in self.alarms.values() if a.state == ACTIVE]
 
     def may_ack(self, r, a):
-        """May recipient r acknowledge alarm a by SMS? Needs the "may acknowledge" flag and,
+        """May recipient r acknowledge alarm a by SMS? One of r's groups must be allowed and,
         with ack.only_own, the alarm must be one that r receives (group + priority)."""
-        if not r.get("enabled", True) or not r.get("can_ack", True):
+        if not self.can_ack(r):
             return False
         if not self.cfg["ack"].get("only_own", True):
             return True
@@ -743,7 +782,7 @@ class LoxGuard:
             cmd = words[0].upper() if words else ""
             keywords = set(ACK_WORDS) | {k.upper() for k in self.cfg["ack"].get("keywords", [])}
             if cmd in keywords:
-                if not sender.get("enabled", True) or not sender.get("can_ack", True):
+                if not self.can_ack(sender):
                     log.warning("acknowledgement by %s refused (not allowed)", sender.get("name", number))
                     self.enqueue("antwort", "info", [sender], self.t("not_allowed"))
                     continue
@@ -774,12 +813,13 @@ class LoxGuard:
         if action == "raise" and time.time() - a.cleared_at < float(conf.get("cooldown_seconds") or 0):
             log.info("alarm %s within cooldown, no SMS", aid)
             return
+        hint = ""
         if action in ("raise", "remind") and conf.get("sms", True):
             text = conf.get("text") or self.t("alarm_default", name=conf.get("name", aid))
             if action == "remind":
                 text = self.t("reminder") + text
-            if self.cfg["ack"].get("enabled", True) and action in ("raise", "remind"):
-                text += " " + self.cfg["ack"]["hint"]
+            if self.cfg["ack"].get("enabled", True):
+                hint = " " + self.cfg["ack"]["hint"]  # only for recipients who may acknowledge
         elif action == "clear" and conf.get("clear_sms") and conf.get("clear_text"):
             text = conf["clear_text"]
         else:
@@ -793,7 +833,16 @@ class LoxGuard:
         except (KeyError, IndexError, ValueError):
             pass
         prio = conf.get("priority", "normal")
-        self.enqueue(aid, prio, self.recipients(groups=conf.get("groups") or None, priority=prio), text)
+        rcpts = self.recipients(groups=conf.get("groups") or None, priority=prio)
+        if not hint:
+            self.enqueue(aid, prio, rcpts, text)
+            return
+        ack = [r for r in rcpts if self.can_ack(r)]
+        other = [r for r in rcpts if not self.can_ack(r)]
+        if ack:
+            self.enqueue(aid, prio, ack, text + hint)
+        if other:  # same event, counted once for the rate limit
+            self.enqueue(aid, prio, other, text, count_event=not ack)
 
     def observe(self, aid, fault, detail=""):
         conf = self.conf(aid)

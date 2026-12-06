@@ -1,43 +1,66 @@
 <?php
-function rec_row($i, $r, $L, $PRIOS) { ?>
+// group row: name, which alarms the members receive, may acknowledge by SMS
+function grp_row($i, $g, $L, $PRIOS) { ?>
+    <tr>
+      <td><input class="lb-input" type="text" name="g_name[<?= $i ?>]" value="<?= h($g['name']) ?>" placeholder="<?= h($L['REC.G_EXAMPLE']) ?>"></td>
+      <td><select class="lb-select" name="g_min[<?= $i ?>]"><?php foreach ($PRIOS as $p) echo '<option value="' . $p . '"' . ($g['min_priority'] === $p ? ' selected' : '') . '>' . h($L['REC.MIN_' . strtoupper($p)]) . '</option>'; ?></select></td>
+      <td><input type="checkbox" name="g_ack[<?= $i ?>]" <?= !empty($g['can_ack']) ? 'checked' : '' ?>></td>
+      <td><button class="lb-btn lb-btn-sm lb-btn-danger" type="button" onclick="this.closest('tr').remove()"><?= h($L['REC.DELETE']) ?></button></td>
+    </tr>
+<?php }
+// recipient row: rights come from the groups ticked here
+function rec_row($i, $r, $L, $groups) { ?>
     <tr>
       <td><input class="lb-input" type="number" min="1" name="r_order[<?= $i ?>]" value="<?= h($r['order']) ?>" style="width:4.5em"></td>
       <td><input class="lb-input" type="text" name="r_name[<?= $i ?>]" value="<?= h($r['name']) ?>"></td>
       <td><input class="lb-input" type="tel" name="r_number[<?= $i ?>]" placeholder="+49..." value="<?= h($r['number']) ?>"></td>
-      <td><input class="lb-input" type="text" name="r_groups[<?= $i ?>]" value="<?= h(implode(', ', $r['groups'])) ?>"></td>
-      <td><select class="lb-select" name="r_min[<?= $i ?>]"><?php foreach ($PRIOS as $p) echo '<option value="' . $p . '"' . ($r['min_priority'] === $p ? ' selected' : '') . '>' . h($L['REC.MIN_' . strtoupper($p)]) . '</option>'; ?></select></td>
+      <td><?php $mine = array_map('strtolower', $r['groups']);
+        foreach ($groups as $g) echo '<label style="white-space:nowrap;margin-right:0.8em"><input type="checkbox" name="r_grp[' . $i . '][]" value="' . h($g) . '"' . (in_array(strtolower($g), $mine) ? ' checked' : '') . '> ' . h($g) . '</label> ';
+        if (!$groups) echo '<span class="hint">' . h($L['REC.NO_GROUPS']) . '</span>'; ?></td>
       <td><input type="checkbox" name="r_enabled[<?= $i ?>]" <?= !empty($r['enabled']) ? 'checked' : '' ?>></td>
-      <td><input type="checkbox" name="r_ack[<?= $i ?>]" <?= !isset($r['can_ack']) || $r['can_ack'] ? 'checked' : '' ?>></td>
       <td><button class="lb-btn lb-btn-sm lb-btn-danger" type="button" data-saved="<?= $r['number'] !== '' ? 1 : 0 ?>" onclick="delRec(this)"><?= h($L['REC.DELETE']) ?></button></td>
     </tr>
 <?php }
 $rows = $recipients;
 $next = 1;
 foreach ($rows as $r) $next = max($next, (int)$r['order'] + 1);
+$newgroup = array('name' => '', 'min_priority' => 'info', 'can_ack' => false);
 ?>
 <form method="post" action="index.php?form=recipients" id="rec-form">
 <input type="hidden" name="action" value="recipients">
+<div class="lb-card">
+  <h2><?= h($L['REC.G_TITLE']) ?></h2>
+  <p><?= h($L['REC.G_HELP']) ?></p>
+  <table class="lb-table" id="grp-table">
+    <thead><tr><th><?= h($L['REC.G_NAME']) ?></th><th><?= h($L['REC.RECEIVES']) ?></th><th><?= h($L['REC.CAN_ACK']) ?></th><th></th></tr></thead>
+    <tbody>
+<?php foreach ($groupdefs as $i => $g) grp_row($i, $g, $L, $PRIOS); ?>
+    </tbody>
+  </table>
+  <template id="grp-new"><?php grp_row('__G__', $newgroup, $L, $PRIOS); ?></template>
+  <button class="lb-btn" type="button" onclick="addGrp()"><?= h($L['REC.G_ADD']) ?></button>
+  <p class="hint"><?= h($L['REC.G_SAVE_HINT']) ?></p>
+</div>
 <div class="lb-card">
   <h2><?= h($L['REC.TITLE']) ?> (<?= count($rows) ?> / <?= $MAX_RECIPIENTS ?>)</h2>
   <p><?= h($L['REC.HELP']) ?></p>
   <div class="lb-card" style="background:#f9eeda;padding:0.6em 1em"><?= h($L['REC.DURATION']) ?>
     <?php if (count($rows)) echo ' ' . h(sprintf($L['REC.DURATION_NOW'], count($rows), ceil(count($rows) * 5 / 60))); ?></div>
-  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['REC.GROUPS']) ?></label>
-    <div class="lb-form-field"><input class="lb-input" type="text" name="groups" value="<?= h(implode(', ', $groups)) ?>"></div></div>
   <table class="lb-table" id="rec-table">
-    <thead><tr><th><?= h($L['REC.ORDER']) ?></th><th><?= h($L['REC.NAME']) ?></th><th><?= h($L['REC.NUMBER']) ?></th><th><?= h($L['REC.GROUPS_COL']) ?></th><th><?= h($L['REC.RECEIVES']) ?></th><th><?= h($L['REC.ACTIVE']) ?></th><th><?= h($L['REC.CAN_ACK']) ?></th><th></th></tr></thead>
+    <thead><tr><th><?= h($L['REC.ORDER']) ?></th><th><?= h($L['REC.NAME']) ?></th><th><?= h($L['REC.NUMBER']) ?></th><th><?= h($L['REC.GROUPS_COL']) ?></th><th><?= h($L['REC.ACTIVE']) ?></th><th></th></tr></thead>
     <tbody>
-<?php foreach ($rows as $i => $r) rec_row($i, array_merge(array('groups' => array(), 'min_priority' => 'info', 'enabled' => true, 'order' => $i + 1), $r), $L, $PRIOS);
-      if (!count($rows)) rec_row(0, array('order' => 1, 'name' => '', 'number' => '', 'groups' => $groups ? array($groups[0]) : array(), 'min_priority' => 'info', 'enabled' => true), $L, $PRIOS); ?>
+<?php foreach ($rows as $i => $r) rec_row($i, array_merge(array('groups' => array(), 'enabled' => true, 'order' => $i + 1), $r), $L, $groups);
+      if (!count($rows)) rec_row(0, array('order' => 1, 'name' => '', 'number' => '', 'groups' => $groups ? array($groups[0]) : array(), 'enabled' => true), $L, $groups); ?>
     </tbody>
   </table>
-  <template id="rec-new"><?php rec_row('__I__', array('order' => '__O__', 'name' => '', 'number' => '', 'groups' => array(), 'min_priority' => 'info', 'enabled' => true), $L, $PRIOS); ?></template>
+  <template id="rec-new"><?php rec_row('__I__', array('order' => '__O__', 'name' => '', 'number' => '', 'groups' => $groups ? array($groups[0]) : array(), 'enabled' => true), $L, $groups); ?></template>
   <button class="lb-btn" type="button" onclick="addRec()"><?= h($L['REC.ADD']) ?></button>
+  <p class="hint"><?= h($L['REC.NO_GROUP_HINT']) ?></p>
 </div>
 <button class="lb-btn lb-btn-primary" type="submit"><?= h($L['UI.SAVE']) ?></button>
 </form>
 <script>
-var recIdx = <?= max(1, count($rows)) ?>, recOrder = <?= max(2, $next) ?>, recMax = <?= $MAX_RECIPIENTS ?>;
+var recIdx = <?= max(1, count($rows)) ?>, recOrder = <?= max(2, $next) ?>, recMax = <?= $MAX_RECIPIENTS ?>, grpIdx = <?= count($groupdefs) ?>;
 function delRec(btn) {
   var row = btn.closest('tr');
   var name = row.querySelector('input[name^="r_name"]').value || row.querySelector('input[name^="r_number"]').value;
@@ -51,6 +74,10 @@ function addRec() {
   if (document.querySelectorAll('#rec-table tbody tr').length >= recMax) { alertBox(); return; }
   var html = document.getElementById('rec-new').innerHTML.replace(/__I__/g, recIdx++).replace(/__O__/g, recOrder++);
   document.querySelector('#rec-table tbody').insertAdjacentHTML('beforeend', html);
+}
+function addGrp() {
+  var html = document.getElementById('grp-new').innerHTML.replace(/__G__/g, grpIdx++);
+  document.querySelector('#grp-table tbody').insertAdjacentHTML('beforeend', html);
 }
 function alertBox() { document.getElementById('rec-table').insertAdjacentHTML('afterend', '<p class="hint"><?= h($L['REC.MAX_REACHED']) ?></p>'); }
 </script>

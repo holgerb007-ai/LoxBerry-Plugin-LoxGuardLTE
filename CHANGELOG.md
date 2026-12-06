@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-beta.3
+- Gruppen mit Rechten statt Einzelrechten: pro Gruppe „bekommt“ (alles / Kritisch + Normal / nur Kritisch) und „darf quittieren“; Empfänger bekommen die Rechte ihrer Gruppen (Gruppen per Haken wählen)
+- Standard: „Familie“ bekommt alles und darf quittieren, „Nachbarn“ nur kritische Alarme ohne Quittieren
+- Der Hinweis „Antwort OK = quittieren“ geht nur an Empfänger, die quittieren dürfen
+- Empfänger ohne Gruppe bekommen alles und dürfen quittieren
+
 ## 0.4.0-beta.2
 - Quittier-Rechte: pro Empfänger „darf quittieren“; neu (Standard an): man kann nur Alarme quittieren, die man selbst nach Gruppe und Priorität bekommt
 - Antwort-SMS, wenn jemand nicht quittieren darf; SMS von unbekannten Nummern werden weiterhin ignoriert

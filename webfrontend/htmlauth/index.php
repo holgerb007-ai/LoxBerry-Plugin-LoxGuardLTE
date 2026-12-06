@@ -24,6 +24,18 @@ function save_cfg($f, $c) {
 function post($k, $d = "") { return isset($_POST[$k]) && !is_array($_POST[$k]) ? trim($_POST[$k]) : $d; }
 function pa($k, $i, $d = "") { return isset($_POST[$k][$i]) ? trim($_POST[$k][$i]) : $d; }
 function list_from($s) { return array_values(array_filter(array_map('trim', preg_split('/[\n,]+/', (string)$s)), 'strlen')); }
+// groups as array(name, min_priority, can_ack); plain names (older configs) get full rights
+function norm_groups($gs, $prios) {
+	$out = array();
+	foreach ((array)$gs as $g) {
+		if (is_string($g)) $g = array('name' => $g);
+		if (!is_array($g) || !isset($g['name']) || trim($g['name']) === '') continue;
+		$out[] = array('name' => trim($g['name']),
+			'min_priority' => isset($g['min_priority']) && in_array($g['min_priority'], $prios) ? $g['min_priority'] : 'info',
+			'can_ack' => isset($g['can_ack']) ? (bool)$g['can_ack'] : true);
+	}
+	return $out;
+}
 function secs($v, $d) { return $v === '' ? $d : max(0, (int)$v); }
 function drop_job($outbox, $job) {
 	@mkdir($outbox, 0775, true);
@@ -103,20 +115,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		foreach ($names as $i => $name) {
 			$number = preg_replace('/[^0-9+]/', '', pa('r_number', $i));
 			if ($number === '' || count($out) >= $MAX_RECIPIENTS) continue;
-			$mp = pa('r_min', $i, 'info');
 			$out[] = array(
 				'order' => max(1, (int)pa('r_order', $i, 99)),
 				'name' => trim($name) !== '' ? trim($name) : $number,
 				'number' => $number,
-				'groups' => list_from(pa('r_groups', $i)),
-				'min_priority' => in_array($mp, $PRIOS) ? $mp : 'info',
+				'groups' => isset($_POST['r_grp'][$i]) && is_array($_POST['r_grp'][$i]) ? array_values(array_map('trim', $_POST['r_grp'][$i])) : array(),
 				'enabled' => isset($_POST['r_enabled'][$i]),
-				'can_ack' => isset($_POST['r_ack'][$i]),
 			);
 		}
 		usort($out, function ($a, $b) { return $a['order'] - $b['order']; });
 		$cfg['recipients'] = $out;
-		$cfg['groups'] = list_from(post('groups'));
+		$gs = array();
+		$gnames = isset($_POST['g_name']) && is_array($_POST['g_name']) ? $_POST['g_name'] : array();
+		foreach ($gnames as $i => $gn) {
+			$gn = trim(str_replace(',', ' ', $gn));
+			if ($gn === '') continue;
+			$gm = pa('g_min', $i, 'info');
+			$gs[] = array('name' => $gn, 'min_priority' => in_array($gm, $PRIOS) ? $gm : 'info', 'can_ack' => isset($_POST['g_ack'][$i]));
+		}
+		$cfg['groups'] = $gs;
 		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
 		$form = 'recipients';
 	} elseif ($action === 'alarms') {
@@ -150,7 +167,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $base = isset($cfg['mqtt']['base_topic']) ? $cfg['mqtt']['base_topic'] : 'loxguard';
 $checks = isset($cfg['checks']) ? $cfg['checks'] : array();
 $recipients = isset($cfg['recipients']) ? $cfg['recipients'] : array();
-$groups = isset($cfg['groups']) ? $cfg['groups'] : array('Familie');
+$groupdefs = norm_groups(isset($cfg['groups']) ? $cfg['groups'] : array('Familie'), $PRIOS);
+$groups = array_map(function ($g) { return $g['name']; }, $groupdefs);
 $status = json_decode(@file_get_contents($statusfile), true);
 $TS = isset($TEXTS[sms_lang($cfg, $TEXTS)]) ? $TEXTS[sms_lang($cfg, $TEXTS)] : array('names' => array(), 'text' => array(), 'clear_text' => array(), 'combined' => '', 'ack_hint' => '', 'test' => 'Test');
 function cv($arr, $k, $d) { return isset($arr[$k]) ? $arr[$k] : $d; }
