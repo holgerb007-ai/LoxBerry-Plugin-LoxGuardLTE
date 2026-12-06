@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon (v0.3.1).
+"""LoxGuard LTE daemon (v0.3.2).
 
 Alarm system for LoxBerry: every SMS is the result of a confirmed state change
 of a defined alarm (normal -> suspect -> alarm -> clear). Manual SMS from

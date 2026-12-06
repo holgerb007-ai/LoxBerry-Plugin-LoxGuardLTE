@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.2
+- Automatische Updates eingeschaltet (Releases auf GitHub)
+
 ## 0.3.1 (unreleased)
 - Löschen-Knopf mit Sicherheitsabfrage für eigene Alarme und Empfänger (vorher: ID bzw. Nummer leeren)
 
