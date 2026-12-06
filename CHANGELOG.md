@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+- Englisch: Weboberfläche komplett übersetzt (folgt der LoxBerry-Sprache)
+- SMS-Sprache einstellbar (wie LoxBerry, Deutsch, English); Standardtexte, Antworten und Hinweise in der gewählten Sprache
+- Leeres Textfeld = Standardtext; gespeicherte Standardtexte aus 0.2.0 folgen automatisch der Sprache
+- Quittieren per SMS jetzt immer mit OK, QUITT oder ACK
+- README auf Deutsch und Englisch, Empfehlung Stromversorgung (Loxone Power Supply & Backup)
+
 ## 0.2.0 (unreleased)
 - Alarmsystem: Zustände Normal / Verdacht / Alarm / Entwarnung mit Bestätigungs-, Stabil-, Sperr- und Erinnerungszeit (alles in Sekunden einstellbar)
 - Eingebaute Alarme: Internet, Miniserver nicht erreichbar, MQTT-Gateway, LoxBerry-Systemcheck, Unterspannung, LTE-Modem

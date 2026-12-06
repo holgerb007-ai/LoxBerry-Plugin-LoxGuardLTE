@@ -31,7 +31,7 @@
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_KEYWORDS']) ?></label>
     <div class="lb-form-field"><input class="lb-input" type="text" name="ack_keywords" value="<?= h(implode(', ', cv($ack, 'keywords', array('OK', 'QUITT')))) ?>"></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_HINT']) ?></label>
-    <div class="lb-form-field"><input class="lb-input" type="text" name="ack_hint" value="<?= h(cv($ack, 'hint', 'Antwort OK = quittieren.')) ?>"></div></div>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="ack_hint" value="<?= h(own(cv($ack, 'hint', ''))) ?>" placeholder="<?= h($TS['ack_hint']) ?>"></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_NOTIFY']) ?></label>
     <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="ack_notify" value="1" <?= cv($ack, 'notify_others', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
   <div class="lb-form-help hint"><?= h($L['SET.ACK_HELP']) ?></div>
@@ -39,10 +39,14 @@
 <div class="lb-card">
   <h2><?= h($L['SET.SMS_TITLE']) ?></h2>
   <?php $m = isset($cfg['messages']) ? $cfg['messages'] : array(); $lim = isset($cfg['limits']) ? $cfg['limits'] : array(); ?>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.LANGUAGE']) ?></label>
+    <div class="lb-form-field"><select class="lb-select" name="language"><?php $cl = cv($cfg, 'language', 'auto');
+      foreach ($LANGS as $lg) echo '<option value="' . $lg . '"' . ($cl === $lg ? ' selected' : '') . '>' . h($L['SET.LANG_' . strtoupper($lg)]) . '</option>'; ?></select></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.LANGUAGE_HELP']) ?></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.PREFIX']) ?></label>
     <div class="lb-form-field"><input class="lb-input" type="text" name="m_prefix" value="<?= h(cv($m, 'prefix', 'LoxGuard:')) ?>"></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.COMBINED']) ?></label>
-    <div class="lb-form-field"><input class="lb-input" type="text" name="m_combined" value="<?= h(cv($m, 'combined', 'Hausnetz gestört seit {since}: weder Internet noch Miniserver erreichbar.')) ?>"></div></div>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="m_combined" value="<?= h(own(cv($m, 'combined', ''))) ?>" placeholder="<?= h($TS['combined']) ?>"></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.EVENTS']) ?></label>
     <div class="lb-form-field"><input class="lb-input" type="number" min="1" name="l_events" value="<?= h(cv($lim, 'max_events_per_hour', 20)) ?>"></div></div>
   <div class="lb-form-help hint"><?= h($L['SET.EVENTS_HELP']) ?></div>

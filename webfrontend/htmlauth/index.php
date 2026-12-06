@@ -50,6 +50,24 @@ function alarm_from_post($i, $prios) {
 
 $cfg = load_cfg($cfgfile);
 
+// SMS texts (shared with the daemon): language from the settings, "auto" = LoxBerry language
+$bindir = isset($lbpbindir) ? $lbpbindir : (defined('LBPBINDIR') ? LBPBINDIR : '/opt/loxberry/bin/plugins/loxguardlte');
+$TEXTS = json_decode(@file_get_contents("$bindir/texts.json"), true);
+if (!is_array($TEXTS)) $TEXTS = array();
+$LANGS = array('auto', 'de', 'en');
+function sms_lang($cfg, $TEXTS) {
+	$l = isset($cfg['language']) ? $cfg['language'] : 'auto';
+	if ($l === 'auto') $l = method_exists('LBSystem', 'lblanguage') ? substr(strtolower(LBSystem::lblanguage()), 0, 2) : 'de';
+	return isset($TEXTS[$l]) ? $l : 'en';
+}
+// all default texts of all languages: such a saved value counts as "default" and is shown empty
+$ALLDEF = array();
+foreach ($TEXTS as $tl) foreach ($tl as $v) {
+	if (is_string($v)) $ALLDEF[] = $v;
+	else foreach ($v as $vv) $ALLDEF[] = $vv;
+}
+function own($v) { global $ALLDEF; return ($v === null || in_array($v, $ALLDEF, true)) ? '' : $v; }
+
 // ------------------------------------------------------------------ actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	$action = post('action');
@@ -73,6 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$cfg['ack']['keywords'] = list_from(strtoupper(post('ack_keywords', 'OK, QUITT')));
 		$cfg['ack']['notify_others'] = post('ack_notify') === '1';
 		$cfg['ack']['hint'] = post('ack_hint');
+		$cfg['language'] = in_array(post('language'), $LANGS) ? post('language') : 'auto';
 		$topic = trim(preg_replace('/[^A-Za-z0-9_\/-]/', '', post('mqtt_base', 'loxguard')), '/');
 		$cfg['mqtt']['base_topic'] = $topic !== '' ? $topic : 'loxguard';
 		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
@@ -131,6 +150,7 @@ $checks = isset($cfg['checks']) ? $cfg['checks'] : array();
 $recipients = isset($cfg['recipients']) ? $cfg['recipients'] : array();
 $groups = isset($cfg['groups']) ? $cfg['groups'] : array('Familie');
 $status = json_decode(@file_get_contents($statusfile), true);
+$TS = isset($TEXTS[sms_lang($cfg, $TEXTS)]) ? $TEXTS[sms_lang($cfg, $TEXTS)] : array('names' => array(), 'text' => array(), 'clear_text' => array(), 'combined' => '', 'ack_hint' => '', 'test' => 'Test');
 function cv($arr, $k, $d) { return isset($arr[$k]) ? $arr[$k] : $d; }
 
 $tabs = array('status' => 'NAV.STATUS', 'alarms' => 'NAV.ALARMS', 'recipients' => 'NAV.RECIPIENTS', 'settings' => 'NAV.SETTINGS', 'history' => 'NAV.HISTORY', 'loxone' => 'NAV.LOXONE', 'logs' => 'NAV.LOGS');

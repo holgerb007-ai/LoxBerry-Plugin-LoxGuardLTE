@@ -14,7 +14,7 @@ $scolor = array(0 => '#e5f4e4', 1 => '#f9eeda', 2 => '#fbebeb');
     <tr style="background:<?= $scolor[$a['state']] ?>">
       <td><?= h($aid) ?></td>
       <td><strong><?= h($snames[$a['state']]) ?></strong><?= $acked ? ' (' . h($L['STATUS.ACKED']) . ' ' . h($acked) . ')' : '' ?></td>
-      <td><?= $a['state'] && $a['since'] ? date('d.m. H:i:s', $a['since']) : '' ?></td>
+      <td><?= $a['state'] && $a['since'] ? date($L['UI.DATETIME_SHORT'], $a['since']) : '' ?></td>
       <td><?= $a['state'] ? h($a['detail']) : '' ?></td>
     </tr>
 <?php endforeach; ?>
@@ -27,7 +27,7 @@ $scolor = array(0 => '#e5f4e4', 1 => '#f9eeda', 2 => '#fbebeb');
     <tr><td><?= h($L['STATUS.MODEM']) ?></td><td><?php $m = $status['modem'];
       echo isset($m['error']) ? h($m['error']) : h($m['state'] . ', ' . $m['operator'] . ', ' . $L['STATUS.SIGNAL'] . ' ' . $m['signal'] . ' %, ' . $m['access_tech']); ?></td></tr>
     <tr><td>MQTT</td><td><?= $status['mqtt'] ? h($L['STATUS.MQTT_OK'] . " ($base/...)") : h($L['STATUS.MQTT_OFF']) ?></td></tr>
-    <tr><td><?= h($L['STATUS.MINISERVER_MQTT']) ?></td><td><?= $status['miniserver_seen'] ? date('d.m. H:i:s', $status['miniserver_seen']) : h($L['STATUS.MS_NONE']) ?></td></tr>
+    <tr><td><?= h($L['STATUS.MINISERVER_MQTT']) ?></td><td><?= $status['miniserver_seen'] ? date($L['UI.DATETIME_SHORT'], $status['miniserver_seen']) : h($L['STATUS.MS_NONE']) ?></td></tr>
     <tr><td><?= h($L['STATUS.LAST_SMS']) ?></td><td><?= h($status['last_sms'] ?: '-') ?> (<?= (int)$status['sent_total'] ?>, <?= h($L['STATUS.QUEUE']) ?> <?= (int)$status['queue'] ?>)</td></tr>
     <tr><td><?= h($L['STATUS.UPDATED']) ?></td><td><?= date('H:i:s', $status['time']) ?><?= $age > 120 ? ' &#x26A0; ' . h($L['STATUS.STALE']) : '' ?></td></tr>
   </table>
@@ -44,7 +44,7 @@ $scolor = array(0 => '#e5f4e4', 1 => '#f9eeda', 2 => '#fbebeb');
               foreach ($recipients as $r) echo '<option value="' . h($r['name']) . '">' . h($r['order'] . '. ' . $r['name']) . '</option>'; ?>
       </select></div></div>
     <div class="lb-form-row"><label class="lb-form-label" for="test_text"><?= h($L['STATUS.TEST_TEXT']) ?></label>
-      <div class="lb-form-field"><input class="lb-input" type="text" name="test_text" id="test_text" value="Test-SMS"></div></div>
+      <div class="lb-form-field"><input class="lb-input" type="text" name="test_text" id="test_text" value="<?= h($TS['test']) ?>"></div></div>
     <button class="lb-btn lb-btn-primary" type="submit"><?= h($L['STATUS.TEST_SEND']) ?></button>
   </form>
 </div>

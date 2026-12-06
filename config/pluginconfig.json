@@ -13,8 +13,9 @@
   "alarms": [],
   "recipients": [],
   "groups": ["Familie"],
-  "messages": {"prefix": "LoxGuard:", "combined": "Hausnetz gestört seit {since}: weder Internet noch Miniserver erreichbar."},
+  "language": "auto",
+  "messages": {"prefix": "LoxGuard:", "combined": ""},
   "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
-  "ack": {"enabled": true, "keywords": ["OK", "QUITT"], "notify_others": true, "hint": "Antwort OK = quittieren."},
+  "ack": {"enabled": true, "keywords": ["OK", "QUITT"], "notify_others": true, "hint": ""},
   "mqtt": {"base_topic": "loxguard"}
 }

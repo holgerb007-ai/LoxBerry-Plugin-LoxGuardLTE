@@ -1,26 +1,32 @@
 <?php
 // defaults of the built-in alarms (keep in sync with BUILTIN in bin/loxguard.py)
 $BD = array(
-  'internet' => array('name' => 'Internet', 'priority' => 'normal', 'confirm_seconds' => 60, 'stable_seconds' => 120, 'cooldown_seconds' => 600, 'reminder_seconds' => 0, 'sms' => true, 'clear_sms' => true, 'text' => 'Internet ausgefallen seit {since} ({cause}).', 'clear_text' => 'Internet wieder da nach {duration}.'),
-  'miniserver' => array('name' => 'Miniserver', 'priority' => 'normal', 'confirm_seconds' => 180, 'stable_seconds' => 120, 'cooldown_seconds' => 600, 'reminder_seconds' => 0, 'sms' => true, 'clear_sms' => true, 'text' => 'Miniserver nicht erreichbar seit {since}. Loxone-Alarme kommen in dieser Zeit nicht an!', 'clear_text' => 'Miniserver wieder erreichbar nach {duration}.'),
-  'mqttgateway' => array('name' => 'MQTT-Gateway', 'priority' => 'normal', 'confirm_seconds' => 300, 'stable_seconds' => 60, 'cooldown_seconds' => 1800, 'reminder_seconds' => 0, 'sms' => true, 'clear_sms' => false, 'text' => 'LoxBerry MQTT-Gateway reagiert nicht seit {since}. Loxone-Befehle kommen nicht an.', 'clear_text' => 'MQTT-Gateway läuft wieder.'),
-  'healthcheck' => array('name' => 'LoxBerry-Systemcheck', 'priority' => 'info', 'confirm_seconds' => 0, 'stable_seconds' => 0, 'cooldown_seconds' => 86400, 'reminder_seconds' => 0, 'sms' => false, 'clear_sms' => false, 'text' => 'LoxBerry-Systemcheck meldet Fehler: {detail}', 'clear_text' => ''),
-  'voltage' => array('name' => 'Stromversorgung', 'priority' => 'info', 'confirm_seconds' => 90, 'stable_seconds' => 600, 'cooldown_seconds' => 3600, 'reminder_seconds' => 0, 'sms' => true, 'clear_sms' => false, 'text' => 'Unterspannung am LoxBerry erkannt. Netzteil/Wandler prüfen.', 'clear_text' => ''),
-  'modem' => array('name' => 'LTE-Modem', 'priority' => 'info', 'confirm_seconds' => 600, 'stable_seconds' => 60, 'cooldown_seconds' => 3600, 'reminder_seconds' => 0, 'sms' => false, 'clear_sms' => false, 'text' => 'LTE-Modem gestört: {detail}', 'clear_text' => ''),
+  'internet' => array('priority' => 'normal', 'confirm_seconds' => 60, 'stable_seconds' => 120, 'cooldown_seconds' => 600, 'sms' => true, 'clear_sms' => true),
+  'miniserver' => array('priority' => 'normal', 'confirm_seconds' => 180, 'stable_seconds' => 120, 'cooldown_seconds' => 600, 'sms' => true, 'clear_sms' => true),
+  'mqttgateway' => array('priority' => 'normal', 'confirm_seconds' => 300, 'stable_seconds' => 60, 'cooldown_seconds' => 1800, 'sms' => true, 'clear_sms' => false),
+  'healthcheck' => array('priority' => 'info', 'confirm_seconds' => 0, 'stable_seconds' => 0, 'cooldown_seconds' => 86400, 'sms' => false, 'clear_sms' => false),
+  'voltage' => array('priority' => 'info', 'confirm_seconds' => 90, 'stable_seconds' => 600, 'cooldown_seconds' => 3600, 'sms' => true, 'clear_sms' => false),
+  'modem' => array('priority' => 'info', 'confirm_seconds' => 600, 'stable_seconds' => 60, 'cooldown_seconds' => 3600, 'sms' => false, 'clear_sms' => false),
 );
+$new = array('id' => '', 'name' => '', 'priority' => 'kritisch', 'confirm_seconds' => 0, 'stable_seconds' => 0, 'cooldown_seconds' => 900, 'reminder_seconds' => 0, 'sms' => true, 'clear_sms' => false, 'enabled' => true, 'groups' => array(), 'text' => '', 'clear_text' => '', 'builtin' => false, 'def_name' => '', 'def_text' => $L['ALM.EX_TEXT'], 'def_clear' => '');
 $rows = array();
 foreach ($BD as $id => $d) {
   $saved = isset($cfg['builtin'][$id]) ? $cfg['builtin'][$id] : array();
-  $rows[] = array_merge($d, array('enabled' => true, 'groups' => array()), $saved, array('id' => $id, 'builtin' => true));
+  $r = array_merge($d, array('enabled' => true, 'groups' => array(), 'reminder_seconds' => 0), $saved, array('id' => $id, 'builtin' => true));
+  // empty = default text in the SMS language (shown as placeholder)
+  $r['def_name'] = isset($TS['names'][$id]) ? $TS['names'][$id] : $id;
+  $r['def_text'] = isset($TS['text'][$id]) ? $TS['text'][$id] : '';
+  $r['def_clear'] = isset($TS['clear_text'][$id]) ? $TS['clear_text'][$id] : '';
+  foreach (array('name', 'text', 'clear_text') as $k) $r[$k] = own(isset($r[$k]) ? $r[$k] : '');
+  $rows[] = $r;
 }
-foreach (isset($cfg['alarms']) ? $cfg['alarms'] : array() as $a) $rows[] = array_merge($a, array('builtin' => false));
-$new = array('id' => '', 'name' => '', 'priority' => 'kritisch', 'confirm_seconds' => 0, 'stable_seconds' => 0, 'cooldown_seconds' => 900, 'reminder_seconds' => 0, 'sms' => true, 'clear_sms' => false, 'enabled' => true, 'groups' => array(), 'text' => '', 'clear_text' => '', 'builtin' => false);
+foreach (isset($cfg['alarms']) ? $cfg['alarms'] : array() as $a) $rows[] = array_merge($new, $a, array('builtin' => false));
 function alarm_row($i, $a, $L, $PRIOS) { ?>
   <fieldset class="lb-card alarm-row" style="margin-bottom:1em">
-    <legend><strong><?= $a['builtin'] ? h($a['name']) . ' <small>(' . h($L['ALM.BUILTIN']) . ')</small>' : h($L['ALM.OWN']) ?></strong></legend>
+    <legend><strong><?= $a['builtin'] ? h($a['name'] !== '' ? $a['name'] : $a['def_name']) . ' <small>(' . h($L['ALM.BUILTIN']) . ')</small>' : h($L['ALM.OWN']) ?></strong></legend>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(11em,1fr));gap:0.5em 1em">
-      <label>ID<br><input class="lb-input" type="text" name="a_id[<?= $i ?>]" value="<?= h($a['id']) ?>" placeholder="wasser" <?= $a['builtin'] ? 'readonly' : '' ?>></label>
-      <label><?= h($L['ALM.NAME']) ?><br><input class="lb-input" type="text" name="a_name[<?= $i ?>]" value="<?= h($a['name']) ?>"></label>
+      <label>ID<br><input class="lb-input" type="text" name="a_id[<?= $i ?>]" value="<?= h($a['id']) ?>" placeholder="<?= h($L['ALM.EX_ID']) ?>" <?= $a['builtin'] ? 'readonly' : '' ?>></label>
+      <label><?= h($L['ALM.NAME']) ?><br><input class="lb-input" type="text" name="a_name[<?= $i ?>]" value="<?= h($a['name']) ?>" placeholder="<?= h($a['def_name']) ?>"></label>
       <label><?= h($L['ALM.PRIORITY']) ?><br><select class="lb-select" name="a_priority[<?= $i ?>]"><?php foreach ($PRIOS as $p) echo '<option value="' . $p . '"' . ($a['priority'] === $p ? ' selected' : '') . '>' . h($L['PRIO.' . strtoupper($p)]) . '</option>'; ?></select></label>
       <label><?= h($L['ALM.GROUPS']) ?><br><input class="lb-input" type="text" name="a_groups[<?= $i ?>]" value="<?= h(implode(', ', $a['groups'])) ?>" placeholder="<?= h($L['ALM.ALL']) ?>"></label>
       <label><?= h($L['ALM.CONFIRM']) ?><br><input class="lb-input" type="number" min="0" name="a_confirm[<?= $i ?>]" value="<?= h($a['confirm_seconds']) ?>"></label>
@@ -33,8 +39,8 @@ function alarm_row($i, $a, $L, $PRIOS) { ?>
       <label><input type="checkbox" name="a_sms[<?= $i ?>]" <?= !empty($a['sms']) ? 'checked' : '' ?>> <?= h($L['ALM.SMS']) ?></label> &nbsp;
       <label><input type="checkbox" name="a_clear_sms[<?= $i ?>]" <?= !empty($a['clear_sms']) ? 'checked' : '' ?>> <?= h($L['ALM.CLEAR_SMS']) ?></label>
     </div>
-    <label><?= h($L['ALM.TEXT']) ?><br><input class="lb-input" type="text" name="a_text[<?= $i ?>]" value="<?= h($a['text']) ?>" placeholder="Wasser im Keller!"></label>
-    <label><?= h($L['ALM.CLEAR_TEXT']) ?><br><input class="lb-input" type="text" name="a_clear_text[<?= $i ?>]" value="<?= h($a['clear_text']) ?>"></label>
+    <label><?= h($L['ALM.TEXT']) ?><br><input class="lb-input" type="text" name="a_text[<?= $i ?>]" value="<?= h($a['text']) ?>" placeholder="<?= h($a['def_text']) ?>"></label>
+    <label><?= h($L['ALM.CLEAR_TEXT']) ?><br><input class="lb-input" type="text" name="a_clear_text[<?= $i ?>]" value="<?= h($a['clear_text']) ?>" placeholder="<?= h($a['def_clear']) ?>"></label>
   </fieldset>
 <?php } ?>
 <form method="post" action="index.php?form=alarms">
@@ -43,7 +49,7 @@ function alarm_row($i, $a, $L, $PRIOS) { ?>
   <h2><?= h($L['ALM.TITLE']) ?></h2>
   <p><?= h($L['ALM.HELP']) ?></p>
   <p><?= h($L['ALM.HELP2']) ?> <code><?= h($base) ?>/alarm/&lt;ID&gt;</code></p>
-  <p class="hint"><?= h($L['ALM.PLACEHOLDERS']) ?></p>
+  <p class="hint"><?= h($L['ALM.PLACEHOLDERS']) ?> <?= h($L['ALM.EMPTY_DEFAULT']) ?></p>
 </div>
 <div id="alarm-list">
 <?php foreach ($rows as $i => $a) alarm_row($i, $a, $L, $PRIOS); ?>

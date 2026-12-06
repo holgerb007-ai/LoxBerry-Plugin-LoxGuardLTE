@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon (v0.2.0).
+"""LoxGuard LTE daemon (v0.3.0).
 
 Alarm system for LoxBerry: every SMS is the result of a confirmed state change
-of a defined alarm (Normal -> Verdacht -> Alarm -> Entwarnung). Manual SMS from
+of a defined alarm (normal -> suspect -> alarm -> clear). Manual SMS from
 the Miniserver or the web UI use the same send queue without the state logic.
 
 Alarm sources
@@ -46,31 +46,24 @@ log = logging.getLogger("loxguard")
 
 PRIO = {"kritisch": 0, "normal": 1, "info": 2}
 NORMAL, SUSPECT, ACTIVE = 0, 1, 2
-STATE_NAME = {NORMAL: "Normal", SUSPECT: "Verdacht", ACTIVE: "Alarm"}
+STATE_NAME = {NORMAL: "normal", SUSPECT: "suspect", ACTIVE: "alarm"}
 
-# built-in alarms: defaults (all times in seconds)
+# built-in alarms: defaults (all times in seconds). Names and SMS texts come from
+# texts.json in the configured language; an empty value in the config means "default".
+_B = {"enabled": True, "reminder_seconds": 0, "groups": [], "name": "", "text": "", "clear_text": ""}
 BUILTIN = {
-    "internet": {"name": "Internet", "priority": "normal", "confirm_seconds": 60, "stable_seconds": 120,
-                 "cooldown_seconds": 600, "reminder_seconds": 0, "sms": True, "clear_sms": True, "groups": [],
-                 "text": "Internet ausgefallen seit {since} ({cause}).",
-                 "clear_text": "Internet wieder da nach {duration}."},
-    "miniserver": {"name": "Miniserver", "priority": "normal", "confirm_seconds": 180, "stable_seconds": 120,
-                   "cooldown_seconds": 600, "reminder_seconds": 0, "sms": True, "clear_sms": True, "groups": [],
-                   "text": "Miniserver nicht erreichbar seit {since}. Loxone-Alarme kommen in dieser Zeit nicht an!",
-                   "clear_text": "Miniserver wieder erreichbar nach {duration}."},
-    "mqttgateway": {"name": "MQTT-Gateway", "priority": "normal", "confirm_seconds": 300, "stable_seconds": 60,
-                    "cooldown_seconds": 1800, "reminder_seconds": 0, "sms": True, "clear_sms": False, "groups": [],
-                    "text": "LoxBerry MQTT-Gateway reagiert nicht seit {since}. Loxone-Befehle kommen nicht an.",
-                    "clear_text": "MQTT-Gateway läuft wieder."},
-    "healthcheck": {"name": "LoxBerry-Systemcheck", "priority": "info", "confirm_seconds": 0, "stable_seconds": 0,
-                    "cooldown_seconds": 86400, "reminder_seconds": 0, "sms": False, "clear_sms": False, "groups": [],
-                    "text": "LoxBerry-Systemcheck meldet Fehler: {detail}", "clear_text": ""},
-    "voltage": {"name": "Stromversorgung", "priority": "info", "confirm_seconds": 90, "stable_seconds": 600,
-                "cooldown_seconds": 3600, "reminder_seconds": 0, "sms": True, "clear_sms": False, "groups": [],
-                "text": "Unterspannung am LoxBerry erkannt. Netzteil/Wandler prüfen.", "clear_text": ""},
-    "modem": {"name": "LTE-Modem", "priority": "info", "confirm_seconds": 600, "stable_seconds": 60,
-              "cooldown_seconds": 3600, "reminder_seconds": 0, "sms": False, "clear_sms": False, "groups": [],
-              "text": "LTE-Modem gestört: {detail}", "clear_text": ""},
+    "internet": dict(_B, priority="normal", confirm_seconds=60, stable_seconds=120, cooldown_seconds=600,
+                     sms=True, clear_sms=True),
+    "miniserver": dict(_B, priority="normal", confirm_seconds=180, stable_seconds=120, cooldown_seconds=600,
+                       sms=True, clear_sms=True),
+    "mqttgateway": dict(_B, priority="normal", confirm_seconds=300, stable_seconds=60, cooldown_seconds=1800,
+                        sms=True, clear_sms=False),
+    "healthcheck": dict(_B, priority="info", confirm_seconds=0, stable_seconds=0, cooldown_seconds=86400,
+                        sms=False, clear_sms=False),
+    "voltage": dict(_B, priority="info", confirm_seconds=90, stable_seconds=600, cooldown_seconds=3600,
+                    sms=True, clear_sms=False),
+    "modem": dict(_B, priority="info", confirm_seconds=600, stable_seconds=60, cooldown_seconds=3600,
+                  sms=False, clear_sms=False),
 }
 CUSTOM_DEFAULTS = {"priority": "kritisch", "confirm_seconds": 0, "stable_seconds": 0, "cooldown_seconds": 900,
                    "reminder_seconds": 0, "sms": True, "clear_sms": False, "groups": [], "enabled": True,
@@ -91,11 +84,40 @@ DEFAULTS = {
     "alarms": [],
     "recipients": [],
     "groups": ["Familie"],
-    "messages": {"prefix": "LoxGuard:", "combined": "Hausnetz gestört seit {since}: weder Internet noch Miniserver erreichbar."},
+    "language": "auto",
+    "messages": {"prefix": "LoxGuard:", "combined": ""},
     "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
     "mqtt": {"base_topic": "loxguard"},
-    "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": "Antwort OK = quittieren."},
+    "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": ""},
 }
+
+
+TEXTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "texts.json")
+with open(TEXTS_FILE, encoding="utf-8") as _fh:
+    TEXTS = json.load(_fh)
+# every default text in every language: a saved value equal to one of these follows the language
+ALL_DEFAULTS = {v for lang in TEXTS.values() for v in lang.values() if isinstance(v, str)} | \
+               {v for lang in TEXTS.values() for k in ("names", "text", "clear_text") for v in lang[k].values()}
+ACK_WORDS = ("OK", "QUITT", "ACK")
+
+
+def lb_language():
+    try:
+        with open(os.path.join(LBHOMEDIR, "config/system/general.json"), encoding="utf-8") as fh:
+            return str(json.load(fh).get("Base", {}).get("Lang", "de")).lower()[:2]
+    except Exception:
+        return "de"
+
+
+def resolve_language(setting):
+    lang = str(setting or "auto").lower()
+    if lang == "auto":
+        lang = lb_language()
+    return lang if lang in TEXTS else "en"
+
+
+def own_or_default(value, default):
+    return value if value and value not in ALL_DEFAULTS else default
 
 
 # ==========================================================================
@@ -124,6 +146,15 @@ def load_config():
     cfg = merge(DEFAULTS, raw)
     cfg["builtin"] = {k: merge(v, (raw.get("builtin") or {}).get(k)) for k, v in BUILTIN.items()}
     cfg["alarms"] = [merge(CUSTOM_DEFAULTS, a) for a in raw.get("alarms", []) if a.get("id")]
+    lang = resolve_language(cfg.get("language"))
+    T = TEXTS[lang]
+    cfg["lang"] = lang
+    for k, b in cfg["builtin"].items():
+        b["name"] = own_or_default(b.get("name"), T["names"][k])
+        b["text"] = own_or_default(b.get("text"), T["text"][k])
+        b["clear_text"] = own_or_default(b.get("clear_text"), T["clear_text"][k])
+    cfg["messages"]["combined"] = own_or_default(cfg["messages"].get("combined"), T["combined"])
+    cfg["ack"]["hint"] = own_or_default(cfg["ack"].get("hint"), T["ack_hint"])
     return cfg
 
 
@@ -222,7 +253,7 @@ def probe_internet(c):
             return True, ""
     if any(check_dns(n) for n in c["dns_names"]) or any(check_http(u) for u in c["http_targets"]):
         return True, ""
-    return False, ("Router erreichbar, Provider gestört" if ping(default_gateway()) else "Router nicht erreichbar")
+    return False, ("cause_provider" if ping(default_gateway()) else "cause_router")
 
 
 def miniserver_address(c):
@@ -277,7 +308,7 @@ def clean_text(text, max_len):
 
 def send_sms(idx, number, text):
     if not re.fullmatch(r"\+?[0-9]{3,20}", number):
-        raise ValueError(f"ungültige Nummer {number!r}")
+        raise ValueError(f"invalid number {number!r}")
     out = mmcli("-m", idx, f"--messaging-create-sms=text='{text}',number='{number}'")
     match = re.search(r"/SMS/(\d+)", out)
     if not match:
@@ -458,6 +489,10 @@ class LoxGuard:
             self.cfg = load_config()
             log.info("config reloaded")
 
+    def t(self, key, **kw):
+        text = TEXTS[self.cfg.get("lang", "de")].get(key, key)
+        return text.format(**kw) if kw else text
+
     def conf(self, aid):
         if aid in self.cfg["builtin"]:
             return self.cfg["builtin"][aid]
@@ -630,7 +665,7 @@ class LoxGuard:
         if hit and notify and self.cfg["ack"].get("notify_others", True):
             names = ", ".join(self.conf(a.id).get("name", a.id) for a in hit)
             self.enqueue("quittung", "info", self.recipients(priority="normal"),
-                         f"{names} quittiert von {who}.")
+                         self.t("acked_by", names=names, who=who))
         return hit
 
     def check_incoming(self):
@@ -654,18 +689,19 @@ class LoxGuard:
                 continue
             words = text.strip().split()
             cmd = words[0].upper() if words else ""
-            keywords = [k.upper() for k in self.cfg["ack"].get("keywords", ["OK", "QUITT"])]
+            keywords = set(ACK_WORDS) | {k.upper() for k in self.cfg["ack"].get("keywords", [])}
             if cmd in keywords:
                 hit = self.acknowledge(words[1].lower() if len(words) > 1 else None, sender.get("name", number))
                 if not hit:
-                    self.enqueue("antwort", "info", [sender], "Kein offener Alarm zum Quittieren.")
+                    self.enqueue("antwort", "info", [sender], self.t("no_open"))
             elif cmd == "STATUS":
                 act = self.active_alarms()
-                state = ", ".join(f"{self.conf(a.id).get('name', a.id)}{' (quittiert)' if a.acked_by else ''}"
-                                  for a in act) or "keine Alarme"
+                acked = " (" + self.t("acked") + ")"
+                state = ", ".join(self.conf(a.id).get("name", a.id) + (acked if a.acked_by else "")
+                                  for a in act) or self.t("no_alarms")
                 m = self.modem
                 self.enqueue("antwort", "info", [sender],
-                             f"Status: {state}. Signal {m.get('signal')} %, {m.get('operator')}.")
+                             self.t("status_reply", state=state, signal=m.get("signal"), operator=m.get("operator")))
 
     # ---------------------------------------------------------- alarms
     def fire(self, aid, action, **fmt):
@@ -681,11 +717,11 @@ class LoxGuard:
             log.info("alarm %s within cooldown, no SMS", aid)
             return
         if action in ("raise", "remind") and conf.get("sms", True):
-            text = conf.get("text") or f"Alarm: {conf.get('name', aid)}"
+            text = conf.get("text") or self.t("alarm_default", name=conf.get("name", aid))
             if action == "remind":
-                text = "Erinnerung: " + text
+                text = self.t("reminder") + text
             if self.cfg["ack"].get("enabled", True) and action in ("raise", "remind"):
-                text += " " + self.cfg["ack"].get("hint", "Antwort OK = quittieren.")
+                text += " " + self.cfg["ack"]["hint"]
         elif action == "clear" and conf.get("clear_sms") and conf.get("clear_text"):
             text = conf["clear_text"]
         else:
@@ -727,6 +763,7 @@ class LoxGuard:
 
         # internet (the Miniserver's own ping can only shorten the confirmation)
         online, cause = probe_internet(c)
+        cause = self.t(cause) if cause else ""
         self.internet_cause = cause
         if not online and c.get("use_miniserver_ping") and self.ms_internet is False:
             a = self.alarm("internet")
@@ -742,7 +779,7 @@ class LoxGuard:
             ms_ok = False
         if ms_ok is not None:
             actions["miniserver"] = self.observe("miniserver", not ms_ok,
-                                                 "keine Antwort" if addr else "keine Adresse")
+                                                 self.t("no_answer") if addr else self.t("no_address"))
 
         # LoxBerry MQTT gateway keepalive (only once we have seen it at least once)
         if self.gw_keepalive is not None:
@@ -751,7 +788,7 @@ class LoxGuard:
         # LoxBerry healthcheck summary
         if self.hc_summary is not None:
             errors = int(self.hc_summary.get("errors", 0) or 0)
-            actions["healthcheck"] = self.observe("healthcheck", errors > 0, f"{errors} Fehler")
+            actions["healthcheck"] = self.observe("healthcheck", errors > 0, self.t("errors", n=errors))
 
         # under-voltage
         uv = undervoltage()
@@ -764,7 +801,7 @@ class LoxGuard:
                 self.idx = modem_index()
             self.modem = modem_status(self.idx)
             bad = self.modem["state"] not in ("registered", "connected", "connecting", "enabled")
-            actions["modem"] = self.observe("modem", bad, f"Status {self.modem['state']}")
+            actions["modem"] = self.observe("modem", bad, self.t("modem_state", state=self.modem["state"]))
         except Exception as exc:
             self.modem = {"state": "error", "error": str(exc)}
             self.idx = None
@@ -820,7 +857,7 @@ class LoxGuard:
                 with open(path, encoding="utf-8") as fh:
                     job = json.load(fh)
                 if job.get("ack"):
-                    self.acknowledge(None if job["ack"] == "all" else job["ack"], "Weboberfläche")
+                    self.acknowledge(None if job["ack"] == "all" else job["ack"], self.t("web"))
                     continue
                 to = job.get("to") or None
                 rcpts = self.recipients(names=to) if to else self.recipients(priority="normal")

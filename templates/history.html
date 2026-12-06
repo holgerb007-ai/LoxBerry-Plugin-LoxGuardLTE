@@ -8,7 +8,7 @@ $lines = $lines ? array_reverse(array_slice($lines, -200)) : array();
 foreach ($lines as $line) {
   $e = json_decode($line, true);
   if (!$e) continue;
-  $t = date('d.m.Y H:i:s', $e['t']);
+  $t = date($L['UI.DATETIME'], $e['t']);
   $ev = $e['event'];
   unset($e['t'], $e['event']);
   $detail = array();

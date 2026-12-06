@@ -1,0 +1,88 @@
+{
+  "de": {
+    "names": {
+      "internet": "Internet",
+      "miniserver": "Miniserver",
+      "mqttgateway": "MQTT-Gateway",
+      "healthcheck": "LoxBerry-Systemcheck",
+      "voltage": "Stromversorgung",
+      "modem": "LTE-Modem"
+    },
+    "text": {
+      "internet": "Internet ausgefallen seit {since} ({cause}).",
+      "miniserver": "Miniserver nicht erreichbar seit {since}. Loxone-Alarme kommen in dieser Zeit nicht an!",
+      "mqttgateway": "LoxBerry MQTT-Gateway reagiert nicht seit {since}. Loxone-Befehle kommen nicht an.",
+      "healthcheck": "LoxBerry-Systemcheck meldet Fehler: {detail}",
+      "voltage": "Unterspannung am LoxBerry erkannt. Netzteil/Wandler prüfen.",
+      "modem": "LTE-Modem gestört: {detail}"
+    },
+    "clear_text": {
+      "internet": "Internet wieder da nach {duration}.",
+      "miniserver": "Miniserver wieder erreichbar nach {duration}.",
+      "mqttgateway": "MQTT-Gateway läuft wieder.",
+      "healthcheck": "",
+      "voltage": "",
+      "modem": ""
+    },
+    "combined": "Hausnetz gestört seit {since}: weder Internet noch Miniserver erreichbar.",
+    "ack_hint": "Antwort OK = quittieren.",
+    "alarm_default": "Alarm: {name}",
+    "reminder": "Erinnerung: ",
+    "acked_by": "{names} quittiert von {who}.",
+    "no_open": "Kein offener Alarm zum Quittieren.",
+    "status_reply": "Status: {state}. Signal {signal} %, {operator}.",
+    "acked": "quittiert",
+    "no_alarms": "keine Alarme",
+    "cause_provider": "Router erreichbar, Provider gestört",
+    "cause_router": "Router nicht erreichbar",
+    "modem_state": "Status {state}",
+    "web": "Weboberfläche",
+    "test": "Test-SMS",
+    "no_answer": "keine Antwort",
+    "no_address": "keine Adresse",
+    "errors": "{n} Fehler"
+  },
+  "en": {
+    "names": {
+      "internet": "Internet",
+      "miniserver": "Miniserver",
+      "mqttgateway": "MQTT gateway",
+      "healthcheck": "LoxBerry health check",
+      "voltage": "Power supply",
+      "modem": "LTE modem"
+    },
+    "text": {
+      "internet": "Internet down since {since} ({cause}).",
+      "miniserver": "Miniserver unreachable since {since}. Loxone alarms cannot get through meanwhile!",
+      "mqttgateway": "LoxBerry MQTT gateway not responding since {since}. Loxone commands do not get through.",
+      "healthcheck": "LoxBerry health check reports errors: {detail}",
+      "voltage": "Under-voltage detected on LoxBerry. Check power supply/converter.",
+      "modem": "LTE modem problem: {detail}"
+    },
+    "clear_text": {
+      "internet": "Internet back after {duration}.",
+      "miniserver": "Miniserver reachable again after {duration}.",
+      "mqttgateway": "MQTT gateway running again.",
+      "healthcheck": "",
+      "voltage": "",
+      "modem": ""
+    },
+    "combined": "Home network down since {since}: neither internet nor Miniserver reachable.",
+    "ack_hint": "Reply OK to acknowledge.",
+    "alarm_default": "Alarm: {name}",
+    "reminder": "Reminder: ",
+    "acked_by": "{names} acknowledged by {who}.",
+    "no_open": "No open alarm to acknowledge.",
+    "status_reply": "Status: {state}. Signal {signal} %, {operator}.",
+    "acked": "acknowledged",
+    "no_alarms": "no alarms",
+    "cause_provider": "router reachable, provider down",
+    "cause_router": "router unreachable",
+    "modem_state": "state {state}",
+    "web": "web interface",
+    "test": "Test SMS",
+    "no_answer": "no answer",
+    "no_address": "no address",
+    "errors": "{n} errors"
+  }
+}
