@@ -1,0 +1,22 @@
+<div class="lb-card">
+  <h2><?= h($L['HIST.TITLE']) ?></h2>
+  <table class="lb-table">
+    <tr><th><?= h($L['HIST.TIME']) ?></th><th><?= h($L['HIST.EVENT']) ?></th><th><?= h($L['HIST.DETAIL']) ?></th></tr>
+<?php
+$lines = @file($historyfile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+$lines = $lines ? array_reverse(array_slice($lines, -200)) : array();
+foreach ($lines as $line) {
+  $e = json_decode($line, true);
+  if (!$e) continue;
+  $t = date('d.m.Y H:i:s', $e['t']);
+  $ev = $e['event'];
+  unset($e['t'], $e['event']);
+  $detail = array();
+  foreach ($e as $k => $v) if ($v !== '' && $v !== null) $detail[] = "$k: " . (is_array($v) ? json_encode($v) : $v);
+  $label = isset($L['HIST.EV_' . strtoupper($ev)]) ? $L['HIST.EV_' . strtoupper($ev)] : $ev;
+  echo '<tr><td>' . h($t) . '</td><td>' . h($label) . '</td><td>' . h(implode(' · ', $detail)) . '</td></tr>';
+}
+if (!$lines) echo '<tr><td colspan="3">' . h($L['HIST.EMPTY']) . '</td></tr>';
+?>
+  </table>
+</div>

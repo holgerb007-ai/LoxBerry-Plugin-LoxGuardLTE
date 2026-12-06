@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+- Alarmsystem: Zustände Normal / Verdacht / Alarm / Entwarnung mit Bestätigungs-, Stabil-, Sperr- und Erinnerungszeit (alles in Sekunden einstellbar)
+- Eingebaute Alarme: Internet, Miniserver nicht erreichbar, MQTT-Gateway, LoxBerry-Systemcheck, Unterspannung, LTE-Modem
+- Eigene Alarme vom Miniserver per MQTT (`loxguard/alarm/<ID>` 1/0), Prioritäten Kritisch / Normal / Info
+- SMS auf Abruf vom Miniserver (`loxguard/sms`, `loxguard/sms/<Name|Gruppe>`) und aus der Weboberfläche
+- Bis zu 100 Empfänger mit Reihenfolge (Nr.), Gruppen und Mindest-Priorität
+- Warteschlange nach Priorität: ein wichtigerer Alarm unterbricht einen laufenden Versand
+- Quittieren per SMS-Antwort (OK / OK <ID>), per MQTT oder in der Weboberfläche; STATUS per SMS
+- Internet + Miniserver gleichzeitig weg: eine zusammengefasste SMS (Hausnetz)
+- Alarmhistorie, neue Weboberfläche (Status, Alarme, Empfänger, Einstellungen, Historie, Loxone-Anleitung)
+
 ## 0.1.1 (unreleased)
 - Fix: Installationsfehler "DATA files" (data-Ordner enthielt nur eine versteckte Datei)
 

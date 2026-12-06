@@ -4,23 +4,150 @@ require_once "loxberry_web.php";
 
 $version = LBSystem::pluginversion();
 $L = LBSystem::readlanguage("language.ini");
-$form = isset($_REQUEST['form']) ? $_REQUEST['form'] : 'main';
+$form = isset($_REQUEST['form']) ? $_REQUEST['form'] : 'status';
+$cfgfile = "$lbpconfigdir/pluginconfig.json";
+$statusfile = "$lbpdatadir/status.json";
+$historyfile = "$lbpdatadir/history.jsonl";
+$outbox = "$lbpdatadir/outbox";
+$notice = "";
+$MAX_RECIPIENTS = 100;
+$PRIOS = array('kritisch', 'normal', 'info');
+$BUILTIN = array('internet', 'miniserver', 'mqttgateway', 'healthcheck', 'voltage', 'modem');
 
-$navbar[10]['Name'] = $L['NAV.STATUS'];
-$navbar[10]['URL'] = 'index.php?form=main';
-$navbar[10]['active'] = ($form === 'main');
-$navbar[90]['Name'] = $L['NAV.LOGS'];
-$navbar[90]['URL'] = 'index.php?form=logs';
-$navbar[90]['active'] = ($form === 'logs');
+function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES); }
+function load_cfg($f) { $c = json_decode(@file_get_contents($f), true); return is_array($c) ? $c : array(); }
+function save_cfg($f, $c) {
+	$tmp = "$f.tmp";
+	if (file_put_contents($tmp, json_encode($c, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false) return false;
+	return rename($tmp, $f);
+}
+function post($k, $d = "") { return isset($_POST[$k]) && !is_array($_POST[$k]) ? trim($_POST[$k]) : $d; }
+function pa($k, $i, $d = "") { return isset($_POST[$k][$i]) ? trim($_POST[$k][$i]) : $d; }
+function list_from($s) { return array_values(array_filter(array_map('trim', preg_split('/[\n,]+/', (string)$s)), 'strlen')); }
+function secs($v, $d) { return $v === '' ? $d : max(0, (int)$v); }
+function drop_job($outbox, $job) {
+	@mkdir($outbox, 0775, true);
+	return file_put_contents("$outbox/" . time() . "-" . mt_rand(1000, 9999) . ".json", json_encode($job, JSON_UNESCAPED_UNICODE)) !== false;
+}
+// alarm fields shared by built-in and own alarms
+function alarm_from_post($i, $prios) {
+	$p = pa('a_priority', $i, 'normal');
+	return array(
+		'name' => pa('a_name', $i),
+		'enabled' => isset($_POST['a_enabled'][$i]),
+		'priority' => in_array($p, $prios) ? $p : 'normal',
+		'confirm_seconds' => secs(pa('a_confirm', $i), 0),
+		'stable_seconds' => secs(pa('a_stable', $i), 0),
+		'cooldown_seconds' => secs(pa('a_cooldown', $i), 0),
+		'reminder_seconds' => secs(pa('a_reminder', $i), 0),
+		'sms' => isset($_POST['a_sms'][$i]),
+		'clear_sms' => isset($_POST['a_clear_sms'][$i]),
+		'groups' => list_from(pa('a_groups', $i)),
+		'text' => pa('a_text', $i),
+		'clear_text' => pa('a_clear_text', $i),
+	);
+}
 
-// true = LoxBerry 4 Design System, no jQuery Mobile
+$cfg = load_cfg($cfgfile);
+
+// ------------------------------------------------------------------ actions
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+	$action = post('action');
+	if ($action === 'settings') {
+		$c = isset($cfg['checks']) ? $cfg['checks'] : array();
+		$c['interval_seconds'] = max(10, (int)post('c_interval', 30));
+		$c['suspect_interval_seconds'] = max(5, (int)post('c_suspect', 10));
+		$c['tcp_targets'] = list_from(post('c_tcp'));
+		$c['dns_names'] = list_from(post('c_dns'));
+		$c['http_targets'] = list_from(post('c_http'));
+		$c['use_miniserver_ping'] = post('c_ms_ping') === '1';
+		$c['miniserver_host'] = post('c_ms_host', 'auto') !== '' ? post('c_ms_host', 'auto') : 'auto';
+		$c['miniserver_heartbeat_seconds'] = max(0, (int)post('c_ms_hb', 0));
+		$cfg['checks'] = $c;
+		$cfg['messages']['prefix'] = post('m_prefix');
+		$cfg['messages']['combined'] = post('m_combined');
+		$cfg['limits']['max_events_per_hour'] = max(1, (int)post('l_events', 20));
+		$cfg['limits']['dedupe_seconds'] = max(0, (int)post('l_dedupe', 300));
+		$cfg['limits']['combine_seconds'] = max(0, (int)post('l_combine', 60));
+		$cfg['ack']['enabled'] = post('ack_enabled') === '1';
+		$cfg['ack']['keywords'] = list_from(strtoupper(post('ack_keywords', 'OK, QUITT')));
+		$cfg['ack']['notify_others'] = post('ack_notify') === '1';
+		$cfg['ack']['hint'] = post('ack_hint');
+		$topic = trim(preg_replace('/[^A-Za-z0-9_\/-]/', '', post('mqtt_base', 'loxguard')), '/');
+		$cfg['mqtt']['base_topic'] = $topic !== '' ? $topic : 'loxguard';
+		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
+		$form = 'settings';
+	} elseif ($action === 'recipients') {
+		$out = array();
+		$names = isset($_POST['r_name']) && is_array($_POST['r_name']) ? $_POST['r_name'] : array();
+		foreach ($names as $i => $name) {
+			$number = preg_replace('/[^0-9+]/', '', pa('r_number', $i));
+			if ($number === '' || count($out) >= $MAX_RECIPIENTS) continue;
+			$mp = pa('r_min', $i, 'info');
+			$out[] = array(
+				'order' => max(1, (int)pa('r_order', $i, 99)),
+				'name' => trim($name) !== '' ? trim($name) : $number,
+				'number' => $number,
+				'groups' => list_from(pa('r_groups', $i)),
+				'min_priority' => in_array($mp, $PRIOS) ? $mp : 'info',
+				'enabled' => isset($_POST['r_enabled'][$i]),
+			);
+		}
+		usort($out, function ($a, $b) { return $a['order'] - $b['order']; });
+		$cfg['recipients'] = $out;
+		$cfg['groups'] = list_from(post('groups'));
+		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
+		$form = 'recipients';
+	} elseif ($action === 'alarms') {
+		$builtin = array();
+		$own = array();
+		$ids = isset($_POST['a_id']) && is_array($_POST['a_id']) ? $_POST['a_id'] : array();
+		foreach ($ids as $i => $id) {
+			$id = strtolower(preg_replace('/[^A-Za-z0-9_-]/', '', $id));
+			if ($id === '') continue;
+			$a = alarm_from_post($i, $PRIOS);
+			if (in_array($id, $BUILTIN)) { $builtin[$id] = $a; continue; }
+			$a['id'] = $id;
+			if ($a['name'] === '') $a['name'] = $id;
+			$own[] = $a;
+		}
+		$cfg['builtin'] = $builtin;
+		$cfg['alarms'] = $own;
+		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
+		$form = 'alarms';
+	} elseif ($action === 'testsms') {
+		if (post('test_text') !== '')
+			$notice = drop_job($outbox, array('reason' => 'test', 'text' => post('test_text'), 'to' => post('test_to') !== '' ? array(post('test_to')) : null)) ? $L['UI.TEST_QUEUED'] : $L['UI.SAVE_ERROR'];
+		$form = 'status';
+	} elseif ($action === 'ack') {
+		$notice = drop_job($outbox, array('ack' => post('ack_id', 'all'))) ? $L['UI.ACK_QUEUED'] : $L['UI.SAVE_ERROR'];
+		$form = 'status';
+	}
+}
+
+// ------------------------------------------------------------------ view data
+$base = isset($cfg['mqtt']['base_topic']) ? $cfg['mqtt']['base_topic'] : 'loxguard';
+$checks = isset($cfg['checks']) ? $cfg['checks'] : array();
+$recipients = isset($cfg['recipients']) ? $cfg['recipients'] : array();
+$groups = isset($cfg['groups']) ? $cfg['groups'] : array('Familie');
+$status = json_decode(@file_get_contents($statusfile), true);
+function cv($arr, $k, $d) { return isset($arr[$k]) ? $arr[$k] : $d; }
+
+$tabs = array('status' => 'NAV.STATUS', 'alarms' => 'NAV.ALARMS', 'recipients' => 'NAV.RECIPIENTS', 'settings' => 'NAV.SETTINGS', 'history' => 'NAV.HISTORY', 'loxone' => 'NAV.LOXONE', 'logs' => 'NAV.LOGS');
+$i = 10;
+foreach ($tabs as $k => $label) {
+	$navbar[$i]['Name'] = $L[$label];
+	$navbar[$i]['URL'] = "index.php?form=$k";
+	$navbar[$i]['active'] = ($form === $k);
+	$i += 10;
+}
+
 LBWeb::lbheader("LoxGuard LTE V$version", "https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE", "", true);
-
+if ($notice) echo '<div class="lb-card" style="background:#e5f4e4;padding:0.6em 1em;margin-bottom:1em">' . h($notice) . '</div>';
 if ($form === 'logs') {
 	echo LBWeb::loglist_html();
 } else {
-	$modem = shell_exec("sudo /usr/bin/mmcli -L 2>&1");
-	include "$lbptemplatedir/index.html";
+	$tpl = array_key_exists($form, $tabs) ? $form : 'status';
+	include "$lbptemplatedir/$tpl.html";
 }
-
 LBWeb::lbfooter();

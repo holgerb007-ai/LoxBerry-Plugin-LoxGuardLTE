@@ -1,16 +1,20 @@
 {
-  "general": { "enabled": false },
-  "watchdog": {
+  "checks": {
     "interval_seconds": 30,
-    "fail_threshold": 4,
-    "targets": ["1.1.1.1:53", "9.9.9.9:53", "https://www.google.com/generate_204"]
+    "suspect_interval_seconds": 10,
+    "tcp_targets": ["1.1.1.1:443", "9.9.9.9:443", "8.8.8.8:53"],
+    "dns_names": ["www.loxone.com", "www.google.com"],
+    "http_targets": ["http://connectivitycheck.gstatic.com/generate_204"],
+    "use_miniserver_ping": true,
+    "miniserver_host": "auto",
+    "miniserver_heartbeat_seconds": 0
   },
-  "modem": { "index": "auto", "sim_pin": "" },
+  "builtin": {},
+  "alarms": [],
   "recipients": [],
-  "messages": {
-    "offline": "LoxGuard: Internet ausgefallen seit {since}.",
-    "online": "LoxGuard: Internet wieder da nach {duration}."
-  },
-  "limits": { "max_sms_per_hour": 10 },
-  "mqtt": { "base_topic": "loxguard" }
+  "groups": ["Familie"],
+  "messages": {"prefix": "LoxGuard:", "combined": "Hausnetz gestört seit {since}: weder Internet noch Miniserver erreichbar."},
+  "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
+  "ack": {"enabled": true, "keywords": ["OK", "QUITT"], "notify_others": true, "hint": "Antwort OK = quittieren."},
+  "mqtt": {"base_topic": "loxguard"}
 }

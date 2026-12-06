@@ -1,0 +1,57 @@
+<form method="post" action="index.php?form=settings">
+<input type="hidden" name="action" value="settings">
+<div class="lb-card">
+  <h2><?= h($L['SET.CHECK_TITLE']) ?></h2>
+  <p><?= h($L['SET.CHECK_HELP']) ?></p>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.INTERVAL']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="number" min="10" name="c_interval" value="<?= h(cv($checks, 'interval_seconds', 30)) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.SUSPECT_INTERVAL']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="number" min="5" name="c_suspect" value="<?= h(cv($checks, 'suspect_interval_seconds', 10)) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.TCP']) ?></label>
+    <div class="lb-form-field"><textarea class="lb-input" name="c_tcp" rows="3"><?= h(implode("\n", cv($checks, 'tcp_targets', array('1.1.1.1:443', '9.9.9.9:443', '8.8.8.8:53')))) ?></textarea></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.DNS']) ?></label>
+    <div class="lb-form-field"><textarea class="lb-input" name="c_dns" rows="2"><?= h(implode("\n", cv($checks, 'dns_names', array('www.loxone.com', 'www.google.com')))) ?></textarea></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.HTTP']) ?></label>
+    <div class="lb-form-field"><textarea class="lb-input" name="c_http" rows="2"><?= h(implode("\n", cv($checks, 'http_targets', array('http://connectivitycheck.gstatic.com/generate_204')))) ?></textarea></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MS_PING']) ?></label>
+    <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="c_ms_ping" value="1" <?= cv($checks, 'use_miniserver_ping', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MS_PING_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MS_HOST']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="c_ms_host" value="<?= h(cv($checks, 'miniserver_host', 'auto')) ?>"></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MS_HOST_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MS_HB']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="number" min="0" name="c_ms_hb" value="<?= h(cv($checks, 'miniserver_heartbeat_seconds', 0)) ?>"></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MS_HB_HELP']) ?></div>
+</div>
+<div class="lb-card">
+  <h2><?= h($L['SET.ACK_TITLE']) ?></h2>
+  <?php $ack = isset($cfg['ack']) ? $cfg['ack'] : array(); ?>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_ENABLED']) ?></label>
+    <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="ack_enabled" value="1" <?= cv($ack, 'enabled', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_KEYWORDS']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="ack_keywords" value="<?= h(implode(', ', cv($ack, 'keywords', array('OK', 'QUITT')))) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_HINT']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="ack_hint" value="<?= h(cv($ack, 'hint', 'Antwort OK = quittieren.')) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_NOTIFY']) ?></label>
+    <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="ack_notify" value="1" <?= cv($ack, 'notify_others', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.ACK_HELP']) ?></div>
+</div>
+<div class="lb-card">
+  <h2><?= h($L['SET.SMS_TITLE']) ?></h2>
+  <?php $m = isset($cfg['messages']) ? $cfg['messages'] : array(); $lim = isset($cfg['limits']) ? $cfg['limits'] : array(); ?>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.PREFIX']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="m_prefix" value="<?= h(cv($m, 'prefix', 'LoxGuard:')) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.COMBINED']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="m_combined" value="<?= h(cv($m, 'combined', 'Hausnetz gestört seit {since}: weder Internet noch Miniserver erreichbar.')) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.EVENTS']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="number" min="1" name="l_events" value="<?= h(cv($lim, 'max_events_per_hour', 20)) ?>"></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.EVENTS_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.DEDUPE']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="number" min="0" name="l_dedupe" value="<?= h(cv($lim, 'dedupe_seconds', 300)) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.COMBINE']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="number" min="0" name="l_combine" value="<?= h(cv($lim, 'combine_seconds', 60)) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MQTT_BASE']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="mqtt_base" value="<?= h($base) ?>"></div></div>
+</div>
+<button class="lb-btn lb-btn-primary" type="submit"><?= h($L['UI.SAVE']) ?></button>
+</form>

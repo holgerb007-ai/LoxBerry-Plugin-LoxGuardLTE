@@ -1,197 +1,868 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon.
+"""LoxGuard LTE daemon (v0.2.0).
 
-Watches the internet connection and sends emergency SMS through the LTE modem
-(ModemManager / mmcli). Talks to the Loxone Miniserver only via MQTT, using the
-broker configured in LoxBerry.
+Alarm system for LoxBerry: every SMS is the result of a confirmed state change
+of a defined alarm (Normal -> Verdacht -> Alarm -> Entwarnung). Manual SMS from
+the Miniserver or the web UI use the same send queue without the state logic.
 
-Status: skeleton (v0.1.0). Watchdog, MQTT and SMS sending are wired up but
-untested on real hardware.
+Alarm sources
+  internet     own checks (TCP, DNS, HTTP) + optional Miniserver ping via MQTT
+  miniserver   own TCP check of the Miniserver + optional MQTT heartbeat
+  mqttgateway  LoxBerry keepalive topic stops updating
+  healthcheck  LoxBerry daily healthcheck summary reports errors
+  voltage      under-voltage on the Raspberry Pi
+  modem        LTE modem not usable (reported via MQTT only)
+  <id>         alarms sent by the Miniserver to <base>/alarm/<id> (1/0)
+
+SMS go out one by one through ModemManager (mmcli). The queue is ordered by
+alarm priority, then recipient number, so a more important alarm overtakes
+a running lower-priority send-out.
 """
+import heapq
+import itertools
 import json
 import logging
 import os
+import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
+import glob
 
 PLUGIN = "loxguardlte"
 LBHOMEDIR = os.environ.get("LBHOMEDIR", "/opt/loxberry")
-CONFIG_FILE = os.path.join(LBHOMEDIR, "config/plugins", PLUGIN, "pluginconfig.json")
-GENERAL_JSON = os.path.join(LBHOMEDIR, "config/system/general.json")
-LOG_DIR = os.path.join(LBHOMEDIR, "log/plugins", PLUGIN)
+CONFIG_FILE = os.environ.get("LOXGUARD_CONFIG", os.path.join(LBHOMEDIR, "config/plugins", PLUGIN, "pluginconfig.json"))
+DATA_DIR = os.environ.get("LOXGUARD_DATA", os.path.join(LBHOMEDIR, "data/plugins", PLUGIN))
+OUTBOX = os.path.join(DATA_DIR, "outbox")
+STATUS_FILE = os.path.join(DATA_DIR, "status.json")
+HISTORY_FILE = os.path.join(DATA_DIR, "history.jsonl")
+LOG_DIR = os.environ.get("LOXGUARD_LOG", os.path.join(LBHOMEDIR, "log/plugins", PLUGIN))
+MMCLI = os.environ.get("LOXGUARD_MMCLI", "sudo /usr/bin/mmcli").split()
 
 log = logging.getLogger("loxguard")
 
+PRIO = {"kritisch": 0, "normal": 1, "info": 2}
+NORMAL, SUSPECT, ACTIVE = 0, 1, 2
+STATE_NAME = {NORMAL: "Normal", SUSPECT: "Verdacht", ACTIVE: "Alarm"}
 
+# built-in alarms: defaults (all times in seconds)
+BUILTIN = {
+    "internet": {"name": "Internet", "priority": "normal", "confirm_seconds": 60, "stable_seconds": 120,
+                 "cooldown_seconds": 600, "reminder_seconds": 0, "sms": True, "clear_sms": True, "groups": [],
+                 "text": "Internet ausgefallen seit {since} ({cause}).",
+                 "clear_text": "Internet wieder da nach {duration}."},
+    "miniserver": {"name": "Miniserver", "priority": "normal", "confirm_seconds": 180, "stable_seconds": 120,
+                   "cooldown_seconds": 600, "reminder_seconds": 0, "sms": True, "clear_sms": True, "groups": [],
+                   "text": "Miniserver nicht erreichbar seit {since}. Loxone-Alarme kommen in dieser Zeit nicht an!",
+                   "clear_text": "Miniserver wieder erreichbar nach {duration}."},
+    "mqttgateway": {"name": "MQTT-Gateway", "priority": "normal", "confirm_seconds": 300, "stable_seconds": 60,
+                    "cooldown_seconds": 1800, "reminder_seconds": 0, "sms": True, "clear_sms": False, "groups": [],
+                    "text": "LoxBerry MQTT-Gateway reagiert nicht seit {since}. Loxone-Befehle kommen nicht an.",
+                    "clear_text": "MQTT-Gateway läuft wieder."},
+    "healthcheck": {"name": "LoxBerry-Systemcheck", "priority": "info", "confirm_seconds": 0, "stable_seconds": 0,
+                    "cooldown_seconds": 86400, "reminder_seconds": 0, "sms": False, "clear_sms": False, "groups": [],
+                    "text": "LoxBerry-Systemcheck meldet Fehler: {detail}", "clear_text": ""},
+    "voltage": {"name": "Stromversorgung", "priority": "info", "confirm_seconds": 90, "stable_seconds": 600,
+                "cooldown_seconds": 3600, "reminder_seconds": 0, "sms": True, "clear_sms": False, "groups": [],
+                "text": "Unterspannung am LoxBerry erkannt. Netzteil/Wandler prüfen.", "clear_text": ""},
+    "modem": {"name": "LTE-Modem", "priority": "info", "confirm_seconds": 600, "stable_seconds": 60,
+              "cooldown_seconds": 3600, "reminder_seconds": 0, "sms": False, "clear_sms": False, "groups": [],
+              "text": "LTE-Modem gestört: {detail}", "clear_text": ""},
+}
+CUSTOM_DEFAULTS = {"priority": "kritisch", "confirm_seconds": 0, "stable_seconds": 0, "cooldown_seconds": 900,
+                   "reminder_seconds": 0, "sms": True, "clear_sms": False, "groups": [], "enabled": True,
+                   "text": "", "clear_text": ""}
+
+DEFAULTS = {
+    "checks": {
+        "interval_seconds": 30,
+        "suspect_interval_seconds": 10,
+        "tcp_targets": ["1.1.1.1:443", "9.9.9.9:443", "8.8.8.8:53"],
+        "dns_names": ["www.loxone.com", "www.google.com"],
+        "http_targets": ["http://connectivitycheck.gstatic.com/generate_204"],
+        "use_miniserver_ping": True,
+        "miniserver_host": "auto",
+        "miniserver_heartbeat_seconds": 0,
+    },
+    "builtin": {},
+    "alarms": [],
+    "recipients": [],
+    "groups": ["Familie"],
+    "messages": {"prefix": "LoxGuard:", "combined": "Hausnetz gestört seit {since}: weder Internet noch Miniserver erreichbar."},
+    "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
+    "mqtt": {"base_topic": "loxguard"},
+    "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": "Antwort OK = quittieren."},
+}
+
+
+# ==========================================================================
+# Helpers
+# ==========================================================================
 def setup_logging():
-    os.makedirs(LOG_DIR, exist_ok=True)  # log dir is on a RAM disk, recreate after boot
-    logging.basicConfig(
-        filename=os.path.join(LOG_DIR, "loxguard.log"),
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-    )
+    os.makedirs(LOG_DIR, exist_ok=True)  # RAM disk, recreated after boot
+    logging.basicConfig(filename=os.path.join(LOG_DIR, "loxguard.log"), level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
 
 
-def load_json(path):
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
+def merge(defaults, cfg):
+    out = dict(defaults)
+    for k, v in (cfg or {}).items():
+        out[k] = merge(defaults[k], v) if isinstance(v, dict) and isinstance(defaults.get(k), dict) else v
+    return out
 
 
-# --------------------------------------------------------------------------
-# Watchdog
-# --------------------------------------------------------------------------
-def check_target(target, timeout=5):
-    """True if a single target is reachable. host:port = TCP, http(s) = GET."""
+def load_config():
     try:
-        if target.startswith("http"):
-            with urllib.request.urlopen(target, timeout=timeout) as resp:
-                return resp.status < 500
-        host, port = target.rsplit(":", 1)
+        with open(CONFIG_FILE, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except Exception as exc:
+        log.error("cannot read config %s: %s", CONFIG_FILE, exc)
+        raw = {}
+    cfg = merge(DEFAULTS, raw)
+    cfg["builtin"] = {k: merge(v, (raw.get("builtin") or {}).get(k)) for k, v in BUILTIN.items()}
+    cfg["alarms"] = [merge(CUSTOM_DEFAULTS, a) for a in raw.get("alarms", []) if a.get("id")]
+    return cfg
+
+
+def fmt_duration(seconds):
+    m, s = divmod(int(seconds), 60)
+    h, m = divmod(m, 60)
+    if h:
+        return f"{h} h {m} min"
+    return f"{m} min {s} s" if m else f"{s} s"
+
+
+def hhmm(ts):
+    return time.strftime("%H:%M", time.localtime(ts))
+
+
+def atomic_write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def history(event, **kw):
+    try:
+        with open(HISTORY_FILE, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"t": int(time.time()), "event": event, **kw}, ensure_ascii=False) + "\n")
+        if os.path.getsize(HISTORY_FILE) > 2_000_000:  # keep it small
+            with open(HISTORY_FILE, encoding="utf-8") as fh:
+                lines = fh.readlines()[-5000:]
+            with open(HISTORY_FILE, "w", encoding="utf-8") as fh:
+                fh.writelines(lines)
+    except OSError as exc:
+        log.error("history: %s", exc)
+
+
+# ==========================================================================
+# Checks
+# ==========================================================================
+def check_tcp(target, timeout=4):
+    host, port = target.rsplit(":", 1)
+    try:
         with socket.create_connection((host, int(port)), timeout=timeout):
             return True
+    except OSError:
+        return False
+
+
+def check_dns(name, timeout=4):
+    result = {}
+
+    def run():
+        try:
+            result["ok"] = bool(socket.getaddrinfo(name, 443))
+        except OSError:
+            result["ok"] = False
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout)
+    return result.get("ok", False)
+
+
+def check_http(url, timeout=5):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return resp.status in (200, 204)
     except Exception:
         return False
 
 
-def internet_ok(targets):
-    """Online if at least one target answers."""
-    return any(check_target(t) for t in targets)
+def default_gateway():
+    try:
+        with open("/proc/net/route") as fh:
+            for line in fh.readlines()[1:]:
+                f = line.split()
+                if f[1] == "00000000" and int(f[3], 16) & 2:
+                    return socket.inet_ntoa(bytes.fromhex(f[2])[::-1])
+    except OSError:
+        pass
+    return None
 
 
-# --------------------------------------------------------------------------
+def ping(host):
+    if not host:
+        return False
+    try:
+        return subprocess.run(["ping", "-c", "1", "-W", "2", host], capture_output=True, timeout=5).returncode == 0
+    except Exception:
+        return False
+
+
+def probe_internet(c):
+    """Online as soon as one external check answers. Returns (online, cause)."""
+    for t in c["tcp_targets"]:
+        if check_tcp(t):
+            return True, ""
+    if any(check_dns(n) for n in c["dns_names"]) or any(check_http(u) for u in c["http_targets"]):
+        return True, ""
+    return False, ("Router erreichbar, Provider gestört" if ping(default_gateway()) else "Router nicht erreichbar")
+
+
+def miniserver_address(c):
+    host = str(c.get("miniserver_host") or "auto").strip()
+    if host and host != "auto":
+        return host if ":" in host else host + ":80"
+    php = ('require_once "loxberry_system.php"; $m = LBSystem::get_miniservers(); $f = reset($m);'
+           'echo $f ? $f["IPAddress"] . ":" . ($f["Port"] ? $f["Port"] : 80) : "";')
+    try:
+        out = subprocess.run(["php", "-r", php], capture_output=True, text=True, timeout=15).stdout.strip()
+        return out or None
+    except Exception:
+        return None
+
+
+def undervoltage():
+    try:
+        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=5).stdout
+        return bool(int(out.strip().split("=")[1], 16) & 0x1)
+    except Exception:
+        return None  # not a Raspberry Pi / no vcgencmd
+
+
+# ==========================================================================
 # Modem (ModemManager)
-# --------------------------------------------------------------------------
-def mmcli(*args):
-    out = subprocess.run(["sudo", "/usr/bin/mmcli", *args], capture_output=True, text=True, timeout=60)
+# ==========================================================================
+def mmcli(*args, timeout=60):
+    out = subprocess.run(MMCLI + list(args), capture_output=True, text=True, timeout=timeout)
     if out.returncode != 0:
-        raise RuntimeError(out.stderr.strip() or out.stdout.strip())
+        raise RuntimeError((out.stderr or out.stdout).strip())
     return out.stdout
 
 
-def modem_index(cfg):
-    if cfg["modem"].get("index", "auto") != "auto":
-        return str(cfg["modem"]["index"])
-    data = json.loads(mmcli("-L", "-J"))
-    modems = data.get("modem-list", [])
+def modem_index():
+    modems = json.loads(mmcli("-L", "-J")).get("modem-list", [])
     if not modems:
-        raise RuntimeError("no modem found")
+        raise RuntimeError("kein Modem gefunden")
     return modems[0].rsplit("/", 1)[-1]
 
 
 def modem_status(idx):
-    data = json.loads(mmcli("-m", idx, "-J"))["modem"]
-    return {
-        "state": data["generic"].get("state"),
-        "signal": data["generic"].get("signal-quality", {}).get("value"),
-        "operator": data.get("3gpp", {}).get("operator-name"),
-    }
+    m = json.loads(mmcli("-m", idx, "-J"))["modem"]
+    g = m.get("generic", {})
+    return {"state": g.get("state"), "signal": g.get("signal-quality", {}).get("value"),
+            "access_tech": ",".join(g.get("access-technologies", []) or []),
+            "operator": m.get("3gpp", {}).get("operator-name")}
+
+
+def clean_text(text, max_len):
+    return re.sub(r"[\'\"\\]", " ", str(text)).replace("\r", " ").strip()[:max_len]
 
 
 def send_sms(idx, number, text):
-    text = text.replace("'", " ")
+    if not re.fullmatch(r"\+?[0-9]{3,20}", number):
+        raise ValueError(f"ungültige Nummer {number!r}")
     out = mmcli("-m", idx, f"--messaging-create-sms=text='{text}',number='{number}'")
-    sms_path = out.strip().split()[-1]
-    mmcli("-s", sms_path.rsplit("/", 1)[-1], "--send")
-    log.info("SMS sent to %s", number)
+    match = re.search(r"/SMS/(\d+)", out)
+    if not match:
+        raise RuntimeError("SMS konnte nicht angelegt werden: " + out.strip())
+    sms = match.group(1)
+    try:
+        mmcli("-s", sms, "--send", timeout=90)
+    finally:
+        try:
+            mmcli("-m", idx, f"--messaging-delete-sms={sms}")
+        except Exception:
+            pass
 
 
-# --------------------------------------------------------------------------
-# MQTT (LoxBerry broker)
-# --------------------------------------------------------------------------
-def mqtt_client():
+def received_sms(idx):
+    """Yield (sms_id, number, text) of received SMS in the modem."""
+    data = json.loads(mmcli("-m", idx, "--messaging-list-sms", "-J"))
+    for path in data.get("modem.messaging.sms", []) or []:
+        sid = path.rsplit("/", 1)[-1]
+        try:
+            sms = json.loads(mmcli("-s", sid, "-J"))["sms"]
+        except Exception:
+            continue
+        props = sms.get("properties", {})
+        if props.get("pdu-type") == "deliver" and props.get("state") == "received":
+            yield sid, sms.get("content", {}).get("number", ""), sms.get("content", {}).get("text", "")
+
+
+def same_number(a, b):
+    """Compare phone numbers loosely (+49170..., 0049170..., 0170...)."""
+    da, db = re.sub(r"\D", "", a), re.sub(r"\D", "", b)
+    return bool(da) and bool(db) and da[-9:] == db[-9:]
+
+
+# ==========================================================================
+# MQTT
+# ==========================================================================
+def broker_settings():
+    php = 'require_once "loxberry_io.php"; echo json_encode(mqtt_connectiondetails());'
     try:
-        import paho.mqtt.client as mqtt
-    except ImportError:
-        log.warning("paho-mqtt not installed, MQTT disabled")
-        return None
-    try:
-        broker = load_json(GENERAL_JSON).get("Mqtt", {})
+        data = json.loads(subprocess.run(["php", "-r", php], capture_output=True, text=True, timeout=15).stdout)
+        if data and data.get("brokerhost"):
+            return {"host": data["brokerhost"], "port": int(data.get("brokerport") or 1883),
+                    "user": data.get("brokeruser") or "", "password": data.get("brokerpass") or ""}
     except Exception as exc:
-        log.warning("cannot read LoxBerry MQTT settings: %s", exc)
-        return None
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="loxguardlte")
-    if broker.get("Brokeruser"):
-        client.username_pw_set(broker["Brokeruser"], broker.get("Brokerpass", ""))
-    client.connect_async(broker.get("Brokerhost", "localhost"), int(broker.get("Brokerport", 1883)))
-    client.loop_start()
-    return client
+        log.warning("mqtt_connectiondetails() failed: %s", exc)
+    try:
+        with open(os.path.join(LBHOMEDIR, "config/system/general.json"), encoding="utf-8") as fh:
+            m = json.load(fh).get("Mqtt", {})
+        return {"host": m.get("Brokerhost", "localhost"), "port": int(m.get("Brokerport", 1883)),
+                "user": m.get("Brokeruser", ""), "password": m.get("Brokerpass", "")}
+    except Exception as exc:
+        log.warning("no MQTT broker settings found: %s", exc)
+    return None
 
 
-def publish(client, base, key, value):
-    if client:
-        client.publish(f"{base}/{key}", str(value), retain=True)
-
-
-# --------------------------------------------------------------------------
-# Main loop
-# --------------------------------------------------------------------------
-def fmt_duration(seconds):
-    m, s = divmod(int(seconds), 60)
-    h, m = divmod(m, 60)
-    return f"{h}h {m}min" if h else f"{m}min {s}s"
-
-
-def notify(cfg, idx, text, sent_log):
-    now = time.time()
-    sent_log[:] = [t for t in sent_log if now - t < 3600]
-    for rcpt in cfg.get("recipients", []):
-        if len(sent_log) >= cfg["limits"]["max_sms_per_hour"]:
-            log.warning("SMS rate limit reached, message dropped")
+class Mqtt:
+    def __init__(self, base, on_message):
+        self.base = base.strip("/")
+        self.client = None
+        self.connected = False
+        self.on_message = on_message
+        try:
+            import paho.mqtt.client as mqtt
+        except ImportError:
+            log.error("python3-paho-mqtt missing, MQTT disabled")
+            return
+        broker = broker_settings()
+        if not broker:
             return
         try:
-            send_sms(idx, rcpt["number"], text)
-            sent_log.append(now)
+            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="loxguardlte")
+        except AttributeError:  # paho-mqtt 1.x
+            self.client = mqtt.Client(client_id="loxguardlte")
+        if broker["user"]:
+            self.client.username_pw_set(broker["user"], broker["password"])
+        self.client.will_set(f"{self.base}/status/daemon", "offline", retain=True)
+        self.client.on_connect = self._connected
+        self.client.on_disconnect = lambda *a, **k: setattr(self, "connected", False)
+        self.client.on_message = lambda c, u, msg: self.on_message(msg.topic, msg.payload.decode("utf-8", "replace"))
+        self.client.reconnect_delay_set(1, 60)
+        self.client.connect_async(broker["host"], broker["port"])
+        self.client.loop_start()
+        log.info("MQTT broker %s:%s", broker["host"], broker["port"])
+
+    def _connected(self, client, userdata, flags, rc, properties=None):
+        self.connected = True
+        log.info("MQTT connected (%s)", rc)
+        for t in (f"{self.base}/sms/#", f"{self.base}/alarm/#", f"{self.base}/miniserver/#",
+                  f"{self.base}/ack/#", "loxberry/mqttgateway/keepaliveepoch", "loxberry/healthcheck/summary"):
+            client.subscribe(t)
+        client.publish(f"{self.base}/status/daemon", "online", retain=True)
+
+    def publish(self, key, value, retain=True):
+        if self.client:
+            self.client.publish(f"{self.base}/{key}", "" if value is None else str(value), retain=retain)
+
+
+# ==========================================================================
+# Alarm state machine
+# ==========================================================================
+class Alarm:
+    """Normal -> Verdacht -> Alarm -> (stable) -> Normal."""
+
+    def __init__(self, aid):
+        self.id = aid
+        self.state = NORMAL
+        self.since = None          # first time the fault was seen
+        self.ok_since = None       # first time the fault was gone again (while Alarm)
+        self.raised_at = None
+        self.cleared_at = 0
+        self.last_reminder = None
+        self.acked_by = None       # name of whoever acknowledged the running alarm
+        self.detail = ""
+
+    def update(self, fault, conf, now, detail=""):
+        """Feed the current observation. Returns 'raise', 'clear', 'remind' or None."""
+        if fault:
+            self.detail = detail or self.detail
+            self.ok_since = None
+            if self.state == NORMAL:
+                self.state, self.since = SUSPECT, now
+            if self.state == SUSPECT and now - self.since >= float(conf["confirm_seconds"]):
+                self.state, self.raised_at, self.last_reminder, self.acked_by = ACTIVE, now, now, None
+                return "raise"
+            rem = float(conf.get("reminder_seconds") or 0)
+            if self.state == ACTIVE and rem > 0 and not self.acked_by and now - self.last_reminder >= rem:
+                self.last_reminder = now
+                return "remind"
+            return None
+        if self.state == SUSPECT:
+            self.state, self.since = NORMAL, None
+        elif self.state == ACTIVE:
+            if self.ok_since is None:
+                self.ok_since = now
+            if now - self.ok_since >= float(conf["stable_seconds"]):
+                self.state, self.cleared_at = NORMAL, now
+                return "clear"
+        return None
+
+
+# ==========================================================================
+# Daemon
+# ==========================================================================
+class LoxGuard:
+    def __init__(self):
+        self.cfg = load_config()
+        self.cfg_mtime = self._mtime()
+        self.queue = []                    # heap of (prio, recipient order, seq, job)
+        self.seq = itertools.count()
+        self.events = []                   # timestamps of SMS events (rate limit)
+        self.recent = {}                   # (number, text) -> ts (dedupe)
+        self.sent_total = 0
+        self.last_sms = ""
+        self.alarms = {}                   # id -> Alarm
+        self.custom_value = {}             # Miniserver alarm id -> bool
+        self.ms_internet = None            # Miniserver's own ping result
+        self.ms_seen = None                # last MQTT message from the Miniserver
+        self.gw_keepalive = None           # last LoxBerry MQTT gateway keepalive
+        self.hc_summary = None             # LoxBerry healthcheck summary
+        self.internet_cause = ""
+        self.idx = None
+        self.modem = {}
+        self.next_check = 0
+        self.mqtt = Mqtt(self.cfg["mqtt"]["base_topic"], self.on_mqtt)
+
+    # ---------------------------------------------------------- config
+    def _mtime(self):
+        try:
+            return os.path.getmtime(CONFIG_FILE)
+        except OSError:
+            return 0
+
+    def reload_if_changed(self):
+        mt = self._mtime()
+        if mt != self.cfg_mtime:
+            self.cfg_mtime = mt
+            self.cfg = load_config()
+            log.info("config reloaded")
+
+    def conf(self, aid):
+        if aid in self.cfg["builtin"]:
+            return self.cfg["builtin"][aid]
+        return next((a for a in self.cfg["alarms"] if a["id"] == aid), None)
+
+    def alarm(self, aid):
+        if aid not in self.alarms:
+            self.alarms[aid] = Alarm(aid)
+        return self.alarms[aid]
+
+    # ---------------------------------------------------------- recipients
+    def recipients(self, groups=None, names=None, priority="normal", respect_min=True):
+        """Active recipients sorted by their number (order). groups/names restrict the list."""
+        out = []
+        wanted_names = {str(n).strip().lower() for n in names} if names else None
+        wanted_groups = {str(g).strip().lower() for g in groups} if groups else None
+        for r in self.cfg["recipients"]:
+            if not r.get("number") or not r.get("enabled", True):
+                continue
+            if wanted_names is not None:
+                if r.get("name", "").lower() not in wanted_names and r["number"] not in wanted_names:
+                    continue
+            elif wanted_groups is not None:
+                if not wanted_groups & {g.lower() for g in r.get("groups", [])}:
+                    continue
+            if respect_min and names is None and PRIO.get(priority, 1) > PRIO.get(r.get("min_priority", "info"), 2):
+                continue  # recipient only wants more important alarms
+            out.append(r)
+        return sorted(out, key=lambda r: int(r.get("order") or 999))
+
+    # ---------------------------------------------------------- queue
+    def enqueue(self, reason, priority, recipients, text):
+        """Queue one SMS per recipient. Lower priority number and lower recipient order go first."""
+        if not recipients:
+            log.warning("%s: no recipients for: %s", reason, text)
+            history("no_recipients", reason=reason, text=text)
+            return
+        now = time.time()
+        self.events = [t for t in self.events if now - t < 3600]
+        if priority != "kritisch" and len(self.events) >= int(self.cfg["limits"]["max_events_per_hour"]):
+            log.warning("event limit reached, %s dropped", reason)
+            history("ratelimit", reason=reason, text=text)
+            return
+        self.events.append(now)
+        prefix = self.cfg["messages"].get("prefix", "")
+        text = (prefix + " " + text).strip() if prefix else text
+        for r in recipients:
+            heapq.heappush(self.queue, (PRIO.get(priority, 1), int(r.get("order") or 999), next(self.seq),
+                                        {"reason": reason, "prio": priority, "r": r, "text": text, "t": now}))
+        history("queued", reason=reason, priority=priority, recipients=len(recipients), text=text)
+
+    def send_next(self):
+        """Send exactly one SMS (the most important one). Called every loop, so a
+        new, more important alarm overtakes a running send-out."""
+        if not self.queue:
+            return
+        prio, order, _, job = heapq.heappop(self.queue)
+        r = job["r"]
+        # combine further queued texts of the same priority for this recipient into one SMS
+        texts = [job["text"]]
+        rest = []
+        while self.queue:
+            item = heapq.heappop(self.queue)
+            if item[0] == prio and item[3]["r"]["number"] == r["number"] and item[3]["t"] - job["t"] <= float(self.cfg["limits"]["combine_seconds"]):
+                if item[3]["text"] not in texts:
+                    texts.append(item[3]["text"])
+            else:
+                rest.append(item)
+        for item in rest:
+            heapq.heappush(self.queue, item)
+        text = clean_text(" | ".join(texts), int(self.cfg["limits"]["max_length"]))
+        now = time.time()
+        key = (r["number"], text)
+        if now - self.recent.get(key, 0) < float(self.cfg["limits"]["dedupe_seconds"]):
+            log.info("duplicate SMS to %s suppressed", r.get("name"))
+            return
+        ok, err = False, ""
+        for attempt in range(3):
+            try:
+                if self.idx is None:
+                    self.idx = modem_index()
+                send_sms(self.idx, r["number"], text)
+                ok = True
+                break
+            except Exception as exc:
+                err = str(exc)
+                log.error("SMS to %s failed (try %d): %s", r.get("name"), attempt + 1, exc)
+                self.idx = None
+                time.sleep(3)
+        self.recent = {k: v for k, v in self.recent.items() if now - v < 3600}
+        if ok:
+            self.recent[key] = now
+            self.sent_total += 1
+            self.last_sms = time.strftime("%d.%m. %H:%M") + f" {r.get('name')}: {text}"
+        history("sms_ok" if ok else "sms_error", name=r.get("name"), reason=job["reason"], text=text, error=err)
+        p = self.mqtt.publish
+        p("sms/result", f"{'ok' if ok else 'error'} {r.get('name')}", retain=False)
+        p("sms/last", self.last_sms)
+        p("sms/sent_total", self.sent_total)
+        p("sms/queue", len(self.queue))
+
+    # ---------------------------------------------------------- MQTT input
+    def on_mqtt(self, topic, payload):
+        base = self.cfg["mqtt"]["base_topic"].strip("/")
+        try:
+            if topic == "loxberry/mqttgateway/keepaliveepoch":
+                self.gw_keepalive = time.time()
+                return
+            if topic == "loxberry/healthcheck/summary":
+                self.hc_summary = json.loads(payload)
+                return
+            if not topic.startswith(base + "/"):
+                return
+            sub = topic[len(base) + 1:]
+            if sub in ("sms/result", "sms/last", "sms/sent_total", "sms/queue"):
+                return  # our own status topics
+            if sub == "sms" or sub.startswith("sms/"):
+                self.handle_sms_command(sub[4:], payload)
+            elif sub.startswith("alarm/"):
+                p = payload.strip().lower()
+                try:
+                    self.custom_value[sub[6:]] = float(p.replace(",", ".") or 0) != 0
+                except ValueError:
+                    self.custom_value[sub[6:]] = p in ("on", "true", "ein")
+                self.ms_seen = time.time()
+                self.evaluate_custom(sub[6:])
+            elif sub == "ack" or sub.startswith("ack/"):
+                if payload.strip() not in ("", "0"):
+                    self.acknowledge(sub[4:] or None, "Loxone")
+            elif sub.startswith("miniserver/"):
+                self.ms_seen = time.time()
+                if sub == "miniserver/internet":
+                    try:
+                        self.ms_internet = float(payload.strip().replace(",", ".") or 0) != 0
+                    except ValueError:
+                        self.ms_internet = None
         except Exception as exc:
-            log.error("SMS to %s failed: %s", rcpt.get("number"), exc)
+            log.error("MQTT %s: %s", topic, exc)
+
+    def handle_sms_command(self, target, payload):
+        """<base>/sms text | <base>/sms/<name or group> text | JSON {"to": [...], "text": "...", "priority": "..."}"""
+        payload = payload.strip()
+        if not payload:
+            return
+        to, text, prio = ([target] if target else None), payload, "normal"
+        if payload.startswith("{"):
+            data = json.loads(payload)
+            text, prio = data.get("text", ""), data.get("priority", "normal")
+            t = data.get("to")
+            to = [t] if isinstance(t, str) else (t or to)
+        if not text:
+            return
+        rcpts = self.recipients(names=to) if to else self.recipients(priority=prio)
+        if to and not rcpts:  # maybe it is a group name: explicit choice, ignore min priority
+            rcpts = self.recipients(groups=to, respect_min=False)
+        self.enqueue("manuell", prio, rcpts, text)
+
+    # ---------------------------------------------------------- acknowledgement
+    def active_alarms(self):
+        return [a for a in self.alarms.values() if a.state == ACTIVE]
+
+    def acknowledge(self, aid, who, notify=True):
+        """Acknowledge one alarm (aid) or all running alarms (aid None). Stops reminders."""
+        hit = [a for a in self.active_alarms() if (aid is None or a.id == aid) and not a.acked_by]
+        for a in hit:
+            a.acked_by = who
+            history("ack", alarm=a.id, by=who)
+            self.mqtt.publish(f"alarm_ack/{a.id}", who)
+            log.info("alarm %s acknowledged by %s", a.id, who)
+        if hit and notify and self.cfg["ack"].get("notify_others", True):
+            names = ", ".join(self.conf(a.id).get("name", a.id) for a in hit)
+            self.enqueue("quittung", "info", self.recipients(priority="normal"),
+                         f"{names} quittiert von {who}.")
+        return hit
+
+    def check_incoming(self):
+        """Handle SMS sent to LoxGuard: OK / OK <id> = acknowledge, STATUS = reply with state."""
+        if self.idx is None:
+            return
+        try:
+            incoming = list(received_sms(self.idx))
+        except Exception as exc:
+            log.debug("cannot read incoming SMS: %s", exc)
+            return
+        for sid, number, text in incoming:
+            try:
+                mmcli("-m", self.idx, f"--messaging-delete-sms={sid}")
+            except Exception:
+                pass
+            sender = next((r for r in self.cfg["recipients"] if same_number(r.get("number", ""), number)), None)
+            history("sms_in", number=number, text=text, known=bool(sender))
+            if not sender:
+                log.warning("SMS from unknown number %s ignored", number)
+                continue
+            words = text.strip().split()
+            cmd = words[0].upper() if words else ""
+            keywords = [k.upper() for k in self.cfg["ack"].get("keywords", ["OK", "QUITT"])]
+            if cmd in keywords:
+                hit = self.acknowledge(words[1].lower() if len(words) > 1 else None, sender.get("name", number))
+                if not hit:
+                    self.enqueue("antwort", "info", [sender], "Kein offener Alarm zum Quittieren.")
+            elif cmd == "STATUS":
+                act = self.active_alarms()
+                state = ", ".join(f"{self.conf(a.id).get('name', a.id)}{' (quittiert)' if a.acked_by else ''}"
+                                  for a in act) or "keine Alarme"
+                m = self.modem
+                self.enqueue("antwort", "info", [sender],
+                             f"Status: {state}. Signal {m.get('signal')} %, {m.get('operator')}.")
+
+    # ---------------------------------------------------------- alarms
+    def fire(self, aid, action, **fmt):
+        conf = self.conf(aid)
+        a = self.alarm(aid)
+        state = {"raise": ACTIVE, "remind": ACTIVE, "clear": NORMAL}[action]
+        history(action, alarm=aid, detail=a.detail)
+        log.info("alarm %s: %s", aid, action)
+        self.mqtt.publish(f"alarm_state/{aid}", state)
+        if not conf.get("enabled", True):
+            return
+        if action == "raise" and time.time() - a.cleared_at < float(conf.get("cooldown_seconds") or 0):
+            log.info("alarm %s within cooldown, no SMS", aid)
+            return
+        if action in ("raise", "remind") and conf.get("sms", True):
+            text = conf.get("text") or f"Alarm: {conf.get('name', aid)}"
+            if action == "remind":
+                text = "Erinnerung: " + text
+            if self.cfg["ack"].get("enabled", True) and action in ("raise", "remind"):
+                text += " " + self.cfg["ack"].get("hint", "Antwort OK = quittieren.")
+        elif action == "clear" and conf.get("clear_sms") and conf.get("clear_text"):
+            text = conf["clear_text"]
+        else:
+            return
+        fmt.setdefault("since", hhmm(a.since or time.time()))
+        fmt.setdefault("detail", a.detail)
+        fmt.setdefault("duration", fmt_duration(time.time() - (a.since or time.time())))
+        fmt.setdefault("cause", self.internet_cause)
+        try:
+            text = text.format(**fmt)
+        except (KeyError, IndexError, ValueError):
+            pass
+        prio = conf.get("priority", "normal")
+        self.enqueue(aid, prio, self.recipients(groups=conf.get("groups") or None, priority=prio), text)
+
+    def observe(self, aid, fault, detail=""):
+        conf = self.conf(aid)
+        if conf is None:
+            return None
+        a = self.alarm(aid)
+        old = a.state
+        action = a.update(fault, conf, time.time(), detail)
+        if a.state != old:
+            self.mqtt.publish(f"alarm_state/{aid}", a.state)
+        return action
+
+    def evaluate_custom(self, aid):
+        if self.conf(aid) is None:
+            log.warning("unknown alarm %r (configure it in the web UI)", aid)
+            return
+        action = self.observe(aid, self.custom_value.get(aid, False))
+        if action:
+            self.fire(aid, action)
+
+    def run_checks(self):
+        c = self.cfg["checks"]
+        now = time.time()
+        actions = {}
+
+        # internet (the Miniserver's own ping can only shorten the confirmation)
+        online, cause = probe_internet(c)
+        self.internet_cause = cause
+        if not online and c.get("use_miniserver_ping") and self.ms_internet is False:
+            a = self.alarm("internet")
+            if a.state == SUSPECT:
+                a.since = min(a.since, now - float(self.conf("internet")["confirm_seconds"]))
+        actions["internet"] = self.observe("internet", not online, cause)
+
+        # miniserver: own TCP check, plus optional MQTT heartbeat
+        addr = miniserver_address(c)
+        ms_ok = check_tcp(addr) if addr else None
+        hb = float(c.get("miniserver_heartbeat_seconds") or 0)
+        if hb > 0 and self.ms_seen is not None and now - self.ms_seen > hb:
+            ms_ok = False
+        if ms_ok is not None:
+            actions["miniserver"] = self.observe("miniserver", not ms_ok,
+                                                 "keine Antwort" if addr else "keine Adresse")
+
+        # LoxBerry MQTT gateway keepalive (only once we have seen it at least once)
+        if self.gw_keepalive is not None:
+            actions["mqttgateway"] = self.observe("mqttgateway", now - self.gw_keepalive > 120)
+
+        # LoxBerry healthcheck summary
+        if self.hc_summary is not None:
+            errors = int(self.hc_summary.get("errors", 0) or 0)
+            actions["healthcheck"] = self.observe("healthcheck", errors > 0, f"{errors} Fehler")
+
+        # under-voltage
+        uv = undervoltage()
+        if uv is not None:
+            actions["voltage"] = self.observe("voltage", uv)
+
+        # modem
+        try:
+            if self.idx is None:
+                self.idx = modem_index()
+            self.modem = modem_status(self.idx)
+            bad = self.modem["state"] not in ("registered", "connected", "connecting", "enabled")
+            actions["modem"] = self.observe("modem", bad, f"Status {self.modem['state']}")
+        except Exception as exc:
+            self.modem = {"state": "error", "error": str(exc)}
+            self.idx = None
+            actions["modem"] = self.observe("modem", True, str(exc))
+
+        # combine: internet and Miniserver raised together -> one SMS about the home network
+        if actions.get("internet") == "raise" and self.alarm("miniserver").state == ACTIVE \
+                or actions.get("miniserver") == "raise" and self.alarm("internet").state == ACTIVE:
+            for aid in ("internet", "miniserver"):
+                if actions.get(aid) == "raise":
+                    actions[aid] = None
+                    history("raise", alarm=aid, detail="zusammengefasst")
+                    self.mqtt.publish(f"alarm_state/{aid}", ACTIVE)
+            since = min(self.alarm("internet").since or now, self.alarm("miniserver").since or now)
+            text = self.cfg["messages"]["combined"].format(since=hhmm(since))
+            self.enqueue("hausnetz", "normal", self.recipients(priority="normal"), text)
+
+        for aid, action in actions.items():
+            if action:
+                self.fire(aid, action)
+        # custom alarms: confirmation / reminder timers also run without new MQTT input
+        for a in self.cfg["alarms"]:
+            if a["id"] in self.custom_value:
+                self.evaluate_custom(a["id"])
+
+    def publish_status(self):
+        p = self.mqtt.publish
+        inet = self.alarm("internet")
+        p("status/internet", 0 if inet.state == ACTIVE else 1)
+        p("status/outage_seconds", int(time.time() - inet.since) if inet.state != NORMAL and inet.since else 0)
+        p("status/cause", self.internet_cause)
+        p("heartbeat", int(time.time()))
+        for k in ("state", "signal", "operator", "access_tech"):
+            p("modem/" + k, self.modem.get(k))
+        try:
+            atomic_write_json(STATUS_FILE, {
+                "time": int(time.time()),
+                "alarms": {aid: {"state": a.state, "since": int(a.since) if a.since else None, "detail": a.detail}
+                           for aid, a in self.alarms.items()},
+                "acked": {aid: a.acked_by for aid, a in self.alarms.items() if a.acked_by},
+                "cause": self.internet_cause, "modem": self.modem,
+                "last_sms": self.last_sms, "sent_total": self.sent_total, "queue": len(self.queue),
+                "mqtt": self.mqtt.connected, "miniserver_internet": self.ms_internet,
+                "miniserver_seen": int(self.ms_seen) if self.ms_seen else None,
+            })
+        except OSError as exc:
+            log.error("cannot write status: %s", exc)
+
+    # ---------------------------------------------------------- outbox (web UI)
+    def read_outbox(self):
+        for path in sorted(glob.glob(os.path.join(OUTBOX, "*.json"))):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    job = json.load(fh)
+                if job.get("ack"):
+                    self.acknowledge(None if job["ack"] == "all" else job["ack"], "Weboberfläche")
+                    continue
+                to = job.get("to") or None
+                rcpts = self.recipients(names=to) if to else self.recipients(priority="normal")
+                if to and not rcpts:
+                    rcpts = self.recipients(groups=to, respect_min=False)
+                self.enqueue(job.get("reason", "test"), job.get("priority", "normal"), rcpts, job["text"])
+            except Exception as exc:
+                log.error("outbox %s: %s", path, exc)
+            finally:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+
+    # ---------------------------------------------------------- main loop
+    def run(self):
+        os.makedirs(OUTBOX, exist_ok=True)
+        log.info("LoxGuard started")
+        history("start")
+        while True:
+            self.reload_if_changed()
+            self.read_outbox()
+            if time.time() >= self.next_check:
+                self.run_checks()
+                self.check_incoming()
+                self.publish_status()
+                c = self.cfg["checks"]
+                suspect = any(a.state == SUSPECT for a in self.alarms.values())
+                self.next_check = time.time() + float(c["suspect_interval_seconds"] if suspect else c["interval_seconds"])
+            self.send_next()
+            time.sleep(0.5)
 
 
 def main():
     setup_logging()
-    cfg = load_json(CONFIG_FILE)
-    if not cfg["general"].get("enabled"):
-        log.info("plugin disabled in config, exiting")
+    try:
+        LoxGuard().run()
+    except KeyboardInterrupt:
         return 0
-    base = cfg["mqtt"].get("base_topic", "loxguard")
-    client = mqtt_client()
-    idx = None
-    fails, online, since, sent_log = 0, True, None, []
-    log.info("LoxGuard started")
-    while True:
-        if idx is None:
-            try:
-                idx = modem_index(cfg)
-                log.info("using modem %s", idx)
-            except Exception as exc:
-                log.error("modem not available: %s", exc)
-        ok = internet_ok(cfg["watchdog"]["targets"])
-        fails = 0 if ok else fails + 1
-        if online and fails >= cfg["watchdog"]["fail_threshold"]:
-            online, since = False, time.time()
-            log.warning("internet DOWN")
-            if idx:
-                notify(cfg, idx, cfg["messages"]["offline"].format(since=time.strftime("%H:%M", time.localtime(since))), sent_log)
-        elif not online and ok:
-            duration = fmt_duration(time.time() - since)
-            online = True
-            log.info("internet back after %s", duration)
-            if idx:
-                notify(cfg, idx, cfg["messages"]["online"].format(duration=duration), sent_log)
-        publish(client, base, "status/internet", int(online))
-        publish(client, base, "status/outage_seconds", 0 if online else int(time.time() - since))
-        publish(client, base, "heartbeat", int(time.time()))
-        if idx:
-            try:
-                st = modem_status(idx)
-                publish(client, base, "modem/signal", st["signal"])
-                publish(client, base, "modem/operator", st["operator"])
-                publish(client, base, "modem/state", st["state"])
-            except Exception as exc:
-                log.error("modem status failed: %s", exc)
-                idx = None
-        time.sleep(cfg["watchdog"]["interval_seconds"])
+    except Exception:
+        log.exception("daemon crashed")
+        return 1
 
 
 if __name__ == "__main__":

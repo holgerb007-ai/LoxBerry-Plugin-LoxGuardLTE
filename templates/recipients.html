@@ -1,0 +1,44 @@
+<?php
+function rec_row($i, $r, $L, $PRIOS) { ?>
+    <tr>
+      <td><input class="lb-input" type="number" min="1" name="r_order[<?= $i ?>]" value="<?= h($r['order']) ?>" style="width:4.5em"></td>
+      <td><input class="lb-input" type="text" name="r_name[<?= $i ?>]" value="<?= h($r['name']) ?>"></td>
+      <td><input class="lb-input" type="tel" name="r_number[<?= $i ?>]" placeholder="+49..." value="<?= h($r['number']) ?>"></td>
+      <td><input class="lb-input" type="text" name="r_groups[<?= $i ?>]" value="<?= h(implode(', ', $r['groups'])) ?>"></td>
+      <td><select class="lb-select" name="r_min[<?= $i ?>]"><?php foreach ($PRIOS as $p) echo '<option value="' . $p . '"' . ($r['min_priority'] === $p ? ' selected' : '') . '>' . h($L['REC.MIN_' . strtoupper($p)]) . '</option>'; ?></select></td>
+      <td><input type="checkbox" name="r_enabled[<?= $i ?>]" <?= !empty($r['enabled']) ? 'checked' : '' ?>></td>
+    </tr>
+<?php }
+$rows = $recipients;
+$next = 1;
+foreach ($rows as $r) $next = max($next, (int)$r['order'] + 1);
+?>
+<form method="post" action="index.php?form=recipients">
+<input type="hidden" name="action" value="recipients">
+<div class="lb-card">
+  <h2><?= h($L['REC.TITLE']) ?> (<?= count($rows) ?> / <?= $MAX_RECIPIENTS ?>)</h2>
+  <p><?= h($L['REC.HELP']) ?></p>
+  <div class="lb-card" style="background:#f9eeda;padding:0.6em 1em"><?= h($L['REC.DURATION']) ?>
+    <?php if (count($rows)) echo ' ' . h(sprintf($L['REC.DURATION_NOW'], count($rows), ceil(count($rows) * 5 / 60))); ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['REC.GROUPS']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" name="groups" value="<?= h(implode(', ', $groups)) ?>"></div></div>
+  <table class="lb-table" id="rec-table">
+    <tr><th><?= h($L['REC.ORDER']) ?></th><th><?= h($L['REC.NAME']) ?></th><th><?= h($L['REC.NUMBER']) ?></th><th><?= h($L['REC.GROUPS_COL']) ?></th><th><?= h($L['REC.RECEIVES']) ?></th><th><?= h($L['REC.ACTIVE']) ?></th></tr>
+<?php foreach ($rows as $i => $r) rec_row($i, array_merge(array('groups' => array(), 'min_priority' => 'info', 'enabled' => true, 'order' => $i + 1), $r), $L, $PRIOS);
+      if (!count($rows)) rec_row(0, array('order' => 1, 'name' => '', 'number' => '', 'groups' => $groups ? array($groups[0]) : array(), 'min_priority' => 'info', 'enabled' => true), $L, $PRIOS); ?>
+  </table>
+  <template id="rec-new"><?php rec_row('__I__', array('order' => '__O__', 'name' => '', 'number' => '', 'groups' => array(), 'min_priority' => 'info', 'enabled' => true), $L, $PRIOS); ?></template>
+  <button class="lb-btn" type="button" onclick="addRec()"><?= h($L['REC.ADD']) ?></button>
+  <p class="hint"><?= h($L['REC.DELETE_HELP']) ?></p>
+</div>
+<button class="lb-btn lb-btn-primary" type="submit"><?= h($L['UI.SAVE']) ?></button>
+</form>
+<script>
+var recIdx = <?= max(1, count($rows)) ?>, recOrder = <?= max(2, $next) ?>, recMax = <?= $MAX_RECIPIENTS ?>;
+function addRec() {
+  if (document.querySelectorAll('#rec-table tr').length - 1 >= recMax) { alertBox(); return; }
+  var html = document.getElementById('rec-new').innerHTML.replace(/__I__/g, recIdx++).replace(/__O__/g, recOrder++);
+  document.querySelector('#rec-table tbody').insertAdjacentHTML('beforeend', html);
+}
+function alertBox() { document.getElementById('rec-table').insertAdjacentHTML('afterend', '<p class="hint"><?= h($L['REC.MAX_REACHED']) ?></p>'); }
+</script>
