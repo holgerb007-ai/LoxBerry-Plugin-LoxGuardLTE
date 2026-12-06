@@ -25,7 +25,10 @@ $scolor = array(0 => '#e5f4e4', 1 => '#f9eeda', 2 => '#fbebeb');
   </form>
   <table class="lb-table" style="margin-top:1em">
     <tr><td><?= h($L['STATUS.MODEM']) ?></td><td><?php $m = $status['modem'];
-      echo isset($m['error']) ? h($m['error']) : h($m['state'] . ', ' . $m['operator'] . ', ' . $L['STATUS.SIGNAL'] . ' ' . $m['signal'] . ' %, ' . $m['access_tech']); ?></td></tr>
+      echo isset($m['error']) ? h($m['error']) : h((!empty($m['model']) ? $m['model'] . ': ' : '') . $m['state'] . ', ' . $m['operator'] . ', ' . $L['STATUS.SIGNAL'] . ' ' . $m['signal'] . ' %, ' . $m['access_tech']); ?></td></tr>
+<?php if (!empty($status['route_via_modem'])): ?>
+    <tr style="background:#fbebeb"><td>&#x26A0; <?= h($L['STATUS.ROUTE']) ?></td><td><?= h(sprintf($L['STATUS.ROUTE_VIA_MODEM'], $status['route_via_modem'])) ?></td></tr>
+<?php endif; ?>
     <tr><td>MQTT</td><td><?= $status['mqtt'] ? h($L['STATUS.MQTT_OK'] . " ($base/...)") : h($L['STATUS.MQTT_OFF']) ?></td></tr>
     <tr><td><?= h($L['STATUS.MINISERVER_MQTT']) ?></td><td><?= $status['miniserver_seen'] ? date($L['UI.DATETIME_SHORT'], $status['miniserver_seen']) : h($L['STATUS.MS_NONE']) ?></td></tr>
     <tr><td><?= h($L['STATUS.LAST_SMS']) ?></td><td><?= h($status['last_sms'] ?: '-') ?> (<?= (int)$status['sent_total'] ?>, <?= h($L['STATUS.QUEUE']) ?> <?= (int)$status['queue'] ?>)</td></tr>

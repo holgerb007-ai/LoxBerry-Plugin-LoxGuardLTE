@@ -4,7 +4,7 @@
 
 LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. Funktioniert auch, wenn Internet oder Router ausgefallen sind. Der Datenaustausch mit dem Loxone Miniserver läuft über MQTT.
 
-> **Status: in Entwicklung (v0.4.0-beta.4).** Noch nicht für den Produktivbetrieb geeignet.
+> **Status: in Entwicklung (v0.4.0-beta.5).** Noch nicht für den Produktivbetrieb geeignet.
 > LoxGuard ersetzt keine zertifizierte Alarmanlage oder Notrufeinrichtung.
 
 ## Funktionen
@@ -22,6 +22,8 @@ LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. 
 
 Getestet wird mit Raspberry Pi 5 + Mcuzone M4GUSB (Modul NL668-EU, USB). Jedes Modem, das von ModemManager unterstützt wird, sollte funktionieren.
 
+**Günstige Alternative (noch ungetestet):** Olimex USB-LTE4G-EU (Quectel EG800K-EU, LTE Cat 1 bis, USB-C, Nano-SIM, ca. 12 €). Das Modul meldet sich als `2c7c:6002`; der Linux-Treiber `option` kennt diese ID bereits (ttyUSB0–2, AT auf ttyUSB1), und ModemManager erkennt Quectel-Modems über sein Quectel-Plugin. Es sollte daher ohne Änderungen laufen. Zusätzlich bringt das Modul eine Netzwerkschnittstelle mit (`usb0` bzw. `enx…`, cdc_ether). Läuft die Standardroute darüber, zeigt LoxGuard eine Warnung, weil die Internet-Prüfung dann LTE statt des Hausanschlusses misst. Das Modul zieht kurzzeitig bis 2 A: kurzes, gutes USB-Kabel verwenden.
+
 **Stromversorgung (Empfehlung):** Damit die Alarmierung auch bei Stromausfall funktioniert, LoxBerry und Modem über die **Loxone Power Supply & Backup** mit Backup-Batterien (3x 12 V) versorgen. Ein DC/DC-Wandler (24 V auf 5 V, für den Raspberry Pi 5 mindestens 5 A) speist den Pi aus der 24-V-Schiene, die über den Akku gepuffert ist.
 
 ## Installation
@@ -38,7 +40,7 @@ Apache License 2.0, siehe [LICENSE](LICENSE).
 
 LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It keeps working when the internet connection or the router is down. Data is exchanged with the Loxone Miniserver via MQTT.
 
-> **Status: in development (v0.4.0-beta.4).** Not yet ready for production use.
+> **Status: in development (v0.4.0-beta.5).** Not yet ready for production use.
 > LoxGuard does not replace a certified alarm system or emergency call device.
 
 ### Features
@@ -55,6 +57,8 @@ LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It 
 ### Hardware
 
 Tested with Raspberry Pi 5 + Mcuzone M4GUSB (NL668-EU module, USB). Any modem supported by ModemManager should work.
+
+**Low-cost alternative (not yet tested):** Olimex USB-LTE4G-EU (Quectel EG800K-EU, LTE Cat 1 bis, USB-C, nano SIM, about EUR 12). It shows up as `2c7c:6002`, which the Linux `option` driver already knows (ttyUSB0–2, AT on ttyUSB1), and ModemManager handles Quectel modems with its Quectel plugin, so it should work without changes. The module also exposes a network interface (`usb0`/`enx…`, cdc_ether); if the default route runs over it, LoxGuard shows a warning because the internet check would then measure LTE instead of the home connection. Bursts up to 2 A: use a short, good USB cable.
 
 **Power supply (recommended):** to keep alerting during a power cut, power LoxBerry and the modem from the **Loxone Power Supply & Backup** with backup batteries (3x 12 V). A DC/DC converter (24 V to 5 V, at least 5 A for a Raspberry Pi 5) feeds the Pi from the battery-backed 24 V rail.
 

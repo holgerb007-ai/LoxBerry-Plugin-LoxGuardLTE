@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon (v0.4.0-beta.4).
+"""LoxGuard LTE daemon (v0.4.0-beta.5).
 
 Alarm system for LoxBerry: every SMS is the result of a confirmed state change
 of a defined alarm (normal -> suspect -> alarm -> clear). Manual SMS from
@@ -289,6 +289,22 @@ def default_gateway():
     return None
 
 
+def default_route_iface():
+    """Interface of the default route with the lowest metric."""
+    best = None
+    try:
+        with open("/proc/net/route") as fh:
+            for line in fh.readlines()[1:]:
+                f = line.split()
+                if f[1] == "00000000" and int(f[3], 16) & 1:
+                    metric = int(f[6])
+                    if best is None or metric < best[0]:
+                        best = (metric, f[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    return best[1] if best else None
+
+
 def ping(host):
     if not host:
         return False
@@ -351,7 +367,10 @@ def modem_status(idx):
     g = m.get("generic", {})
     return {"state": g.get("state"), "signal": g.get("signal-quality", {}).get("value"),
             "access_tech": ",".join(g.get("access-technologies", []) or []),
-            "operator": m.get("3gpp", {}).get("operator-name")}
+            "operator": m.get("3gpp", {}).get("operator-name"),
+            "model": " ".join(x for x in (g.get("manufacturer"), g.get("model")) if x),
+            # network interfaces of the modem (e.g. cdc_ether usb0 of Quectel modules)
+            "net_ports": [p.split()[0] for p in g.get("ports", []) or [] if "(net)" in p]}
 
 
 def clean_text(text, max_len):
@@ -522,6 +541,7 @@ class LoxGuard:
         self.gw_keepalive = None           # last LoxBerry MQTT gateway keepalive
         self.hc_summary = None             # LoxBerry healthcheck summary
         self.internet_cause = ""
+        self.route_via_modem = ""
         self.idx = None
         self.modem = {}
         self.next_check = 0
@@ -917,6 +937,17 @@ class LoxGuard:
             self.idx = None
             actions["modem"] = self.observe("modem", True, str(exc))
 
+        # Some modems (e.g. Quectel EG800K with cdc_ether) bring their own network interface.
+        # If the default route runs over it, the internet check measures LTE instead of the
+        # house connection and data costs money: warn loudly.
+        iface = default_route_iface() or ""
+        via = iface if iface and (iface in self.modem.get("net_ports", []) or iface.startswith(("ppp", "wwan"))) else ""
+        if via != self.route_via_modem:
+            if via:
+                log.warning("default route runs over the modem interface %s - internet check is not reliable", via)
+            self.route_via_modem = via
+            self.mqtt.publish("status/route_via_modem", 1 if via else 0)
+
         # combine: internet and Miniserver raised together -> one SMS about the home network
         if actions.get("internet") == "raise" and self.alarm("miniserver").state == ACTIVE \
                 or actions.get("miniserver") == "raise" and self.alarm("internet").state == ACTIVE:
@@ -954,7 +985,7 @@ class LoxGuard:
                 "acked": {aid: a.acked_by for aid, a in self.alarms.items() if a.acked_by},
                 "cause": self.internet_cause, "modem": self.modem,
                 "last_sms": self.last_sms, "sent_total": self.sent_total, "queue": len(self.queue),
-                "mqtt": self.mqtt.connected, "miniserver_internet": self.ms_internet,
+                "mqtt": self.mqtt.connected, "route_via_modem": self.route_via_modem, "miniserver_internet": self.ms_internet,
                 "miniserver_seen": int(self.ms_seen) if self.ms_seen else None,
             })
         except OSError as exc:

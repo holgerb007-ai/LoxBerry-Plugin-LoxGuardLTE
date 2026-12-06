@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-beta.5
+- Modem-Hersteller und -Modell auf der Statusseite
+- Warnung (Statusseite, Log, MQTT `loxguard/status/route_via_modem`), wenn die Standardroute über die Netzwerkschnittstelle des Modems läuft (z. B. Quectel EG800K mit cdc_ether)
+- README: Olimex USB-LTE4G-EU (Quectel EG800K-EU) als günstige Alternative
+
 ## 0.4.0-beta.4
 - Texte: Hinweis auf Quittierrecht der Gruppe bei den SMS-Befehlen (Loxone-Seite, README, Wiki-Entwurf)
 
