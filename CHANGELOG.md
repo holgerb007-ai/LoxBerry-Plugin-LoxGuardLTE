@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1 (unreleased)
+- Löschen-Knopf mit Sicherheitsabfrage für eigene Alarme und Empfänger (vorher: ID bzw. Nummer leeren)
+
 ## 0.3.0 (unreleased)
 - Englisch: Weboberfläche komplett übersetzt (folgt der LoxBerry-Sprache)
 - SMS-Sprache einstellbar (wie LoxBerry, Deutsch, English); Standardtexte, Antworten und Hinweise in der gewählten Sprache

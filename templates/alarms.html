@@ -41,9 +41,14 @@ function alarm_row($i, $a, $L, $PRIOS) { ?>
     </div>
     <label><?= h($L['ALM.TEXT']) ?><br><input class="lb-input" type="text" name="a_text[<?= $i ?>]" value="<?= h($a['text']) ?>" placeholder="<?= h($a['def_text']) ?>"></label>
     <label><?= h($L['ALM.CLEAR_TEXT']) ?><br><input class="lb-input" type="text" name="a_clear_text[<?= $i ?>]" value="<?= h($a['clear_text']) ?>" placeholder="<?= h($a['def_clear']) ?>"></label>
+<?php if (!$a['builtin']): ?>
+    <div style="margin-top:0.6em;text-align:right">
+      <button class="lb-btn" type="button" style="color:#b3261e" data-saved="<?= $a['id'] !== '' ? 1 : 0 ?>" onclick="delAlarm(this)">&#x1F5D1; <?= h($L['ALM.DELETE']) ?></button>
+    </div>
+<?php endif; ?>
   </fieldset>
 <?php } ?>
-<form method="post" action="index.php?form=alarms">
+<form method="post" action="index.php?form=alarms" id="alarm-form">
 <input type="hidden" name="action" value="alarms">
 <div class="lb-card">
   <h2><?= h($L['ALM.TITLE']) ?></h2>
@@ -61,6 +66,17 @@ function alarm_row($i, $a, $L, $PRIOS) { ?>
 </form>
 <script>
 var alarmIdx = <?= count($rows) ?>;
+function delAlarm(btn) {
+  var row = btn.closest('fieldset');
+  var id = row.querySelector('input[name^="a_id"]').value || '';
+  if (btn.getAttribute('data-saved') === '1') {
+    if (!confirm(<?= json_encode($L['ALM.DELETE_CONFIRM']) ?>.replace('%s', id))) return;
+    row.remove();
+    document.getElementById('alarm-form').submit();  // deletion takes effect immediately
+  } else {
+    row.remove();  // not saved yet: just drop the row
+  }
+}
 function addAlarm() {
   var html = document.getElementById('alarm-new').innerHTML.replace(/__I__/g, alarmIdx++);
   document.getElementById('alarm-list').insertAdjacentHTML('beforeend', html);
