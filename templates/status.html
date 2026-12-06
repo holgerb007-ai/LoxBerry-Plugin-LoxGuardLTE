@@ -8,7 +8,7 @@ $scolor = array(0 => '#e5f4e4', 1 => '#f9eeda', 2 => '#fbebeb');
   <p><?= h($L['STATUS.NO_DAEMON']) ?></p>
 <?php else: $age = time() - (int)$status['time']; ?>
   <table class="lb-table">
-    <tr><th><?= h($L['STATUS.ALARM']) ?></th><th><?= h($L['STATUS.STATE']) ?></th><th><?= h($L['STATUS.SINCE']) ?></th><th><?= h($L['STATUS.DETAIL']) ?></th></tr>
+    <thead><tr><th><?= h($L['STATUS.ALARM']) ?></th><th><?= h($L['STATUS.STATE']) ?></th><th><?= h($L['STATUS.SINCE']) ?></th><th><?= h($L['STATUS.DETAIL']) ?></th></tr></thead>
 <?php foreach ($status['alarms'] as $aid => $a):
     $acked = isset($status['acked'][$aid]) ? $status['acked'][$aid] : ''; ?>
     <tr style="background:<?= $scolor[$a['state']] ?>">

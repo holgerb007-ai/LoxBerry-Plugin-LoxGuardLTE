@@ -1,7 +1,7 @@
 <div class="lb-card">
   <h2><?= h($L['HIST.TITLE']) ?></h2>
   <table class="lb-table">
-    <tr><th><?= h($L['HIST.TIME']) ?></th><th><?= h($L['HIST.EVENT']) ?></th><th><?= h($L['HIST.DETAIL']) ?></th></tr>
+    <thead><tr><th><?= h($L['HIST.TIME']) ?></th><th><?= h($L['HIST.EVENT']) ?></th><th><?= h($L['HIST.DETAIL']) ?></th></tr></thead>
 <?php
 $lines = @file($historyfile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
 $lines = $lines ? array_reverse(array_slice($lines, -200)) : array();

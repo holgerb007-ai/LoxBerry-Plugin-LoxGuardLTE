@@ -22,8 +22,13 @@ foreach ($BD as $id => $d) {
 }
 foreach (isset($cfg['alarms']) ? $cfg['alarms'] : array() as $a) $rows[] = array_merge($new, $a, array('builtin' => false));
 function alarm_row($i, $a, $L, $PRIOS) { ?>
-  <fieldset class="lb-card alarm-row" style="margin-bottom:1em">
-    <legend><strong><?= $a['builtin'] ? h($a['name'] !== '' ? $a['name'] : $a['def_name']) . ' <small>(' . h($L['ALM.BUILTIN']) . ')</small>' : h($L['ALM.OWN']) ?></strong></legend>
+<?php
+  $title = $a['builtin'] ? ($a['name'] !== '' ? $a['name'] : $a['def_name']) : ($a['name'] !== '' ? $a['name'] : ($a['id'] !== '' ? $a['id'] : $L['ALM.OWN']));
+  $sub = $a['builtin'] ? $L['ALM.BUILTIN'] : ($a['id'] !== '' ? 'ID ' . $a['id'] : $L['ALM.OWN']);
+  $p = in_array($a['priority'], $PRIOS) ? $a['priority'] : 'normal'; ?>
+  <details class="lb-collapsible alarm-row" <?= $a['id'] === '' ? 'open' : '' ?>>
+    <summary><span><strong><?= h($title) ?></strong> &middot; <?= h($L['PRIO.' . strtoupper($p)]) ?> &middot; <small><?= h($sub) ?></small><?= empty($a['enabled']) ? ' &middot; <em>' . h($L['ALM.DISABLED_TAG']) . '</em>' : '' ?></span></summary>
+    <div class="lb-collapsible-content">
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(11em,1fr));gap:0.5em 1em">
       <label>ID<br><input class="lb-input" type="text" name="a_id[<?= $i ?>]" value="<?= h($a['id']) ?>" placeholder="<?= h($L['ALM.EX_ID']) ?>" <?= $a['builtin'] ? 'readonly' : '' ?>></label>
       <label><?= h($L['ALM.NAME']) ?><br><input class="lb-input" type="text" name="a_name[<?= $i ?>]" value="<?= h($a['name']) ?>" placeholder="<?= h($a['def_name']) ?>"></label>
@@ -43,10 +48,11 @@ function alarm_row($i, $a, $L, $PRIOS) { ?>
     <label><?= h($L['ALM.CLEAR_TEXT']) ?><br><input class="lb-input" type="text" name="a_clear_text[<?= $i ?>]" value="<?= h($a['clear_text']) ?>" placeholder="<?= h($a['def_clear']) ?>"></label>
 <?php if (!$a['builtin']): ?>
     <div style="margin-top:0.6em;text-align:right">
-      <button class="lb-btn" type="button" style="color:#b3261e" data-saved="<?= $a['id'] !== '' ? 1 : 0 ?>" onclick="delAlarm(this)">&#x1F5D1; <?= h($L['ALM.DELETE']) ?></button>
+      <button class="lb-btn lb-btn-sm lb-btn-danger" type="button" data-saved="<?= $a['id'] !== '' ? 1 : 0 ?>" onclick="delAlarm(this)"><?= h($L['ALM.DELETE']) ?></button>
     </div>
 <?php endif; ?>
-  </fieldset>
+    </div>
+  </details>
 <?php } ?>
 <form method="post" action="index.php?form=alarms" id="alarm-form">
 <input type="hidden" name="action" value="alarms">
@@ -67,15 +73,13 @@ function alarm_row($i, $a, $L, $PRIOS) { ?>
 <script>
 var alarmIdx = <?= count($rows) ?>;
 function delAlarm(btn) {
-  var row = btn.closest('fieldset');
+  var row = btn.closest('details');
   var id = row.querySelector('input[name^="a_id"]').value || '';
-  if (btn.getAttribute('data-saved') === '1') {
-    if (!confirm(<?= json_encode($L['ALM.DELETE_CONFIRM']) ?>.replace('%s', id))) return;
+  if (btn.getAttribute('data-saved') !== '1') { row.remove(); return; }  // not saved yet: just drop it
+  lgConfirm(<?= json_encode($L['ALM.DELETE_CONFIRM']) ?>.replace('%s', id), function () {
     row.remove();
     document.getElementById('alarm-form').submit();  // deletion takes effect immediately
-  } else {
-    row.remove();  // not saved yet: just drop the row
-  }
+  });
 }
 function addAlarm() {
   var html = document.getElementById('alarm-new').innerHTML.replace(/__I__/g, alarmIdx++);

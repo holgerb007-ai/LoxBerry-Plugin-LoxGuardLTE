@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-beta.1
+- LoxBerry 4: Versionsschema für Vorabversionen (x.y.z-beta.N), Betas nur über prerelease.cfg
+- Plugin-Icon als SVG (icons/icon.svg), PNG-Icons daraus neu erzeugt
+- Weboberfläche nach LoxBerry Design System: lb-content, ausklappbare Alarme (lb-collapsible), lb-textarea, Tabellen mit thead, Löschen als lb-btn-danger mit lb-modal statt Browser-Dialog
+- MQTT-Gateway V2: Keepalive- und Healthcheck-Topics über den Hostnamen (<host>/mqttgateway/keepaliveepoch, <host>/healthcheck/summary); Hinweis auf Opt-in-Subscriptions
+- Log wird in der LoxBerry-Logverwaltung registriert (Reiter Logs) und folgt dem Log-Level aus der Plugin-Verwaltung
+
 ## 0.3.2
 - Automatische Updates eingeschaltet (Releases auf GitHub)
 

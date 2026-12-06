@@ -163,6 +163,7 @@ foreach ($tabs as $k => $label) {
 }
 
 LBWeb::lbheader("LoxGuard LTE V$version", "https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE", "", true);
+echo '<div class="lb-content">';
 if ($notice) echo '<div class="lb-card" style="background:#e5f4e4;padding:0.6em 1em;margin-bottom:1em">' . h($notice) . '</div>';
 if ($form === 'logs') {
 	echo LBWeb::loglist_html();
@@ -170,4 +171,23 @@ if ($form === 'logs') {
 	$tpl = array_key_exists($form, $tabs) ? $form : 'status';
 	include "$lbptemplatedir/$tpl.html";
 }
+?>
+<dialog class="lb-modal" id="lg-confirm">
+  <div class="lb-modal-header"><h2><?= h($L['UI.CONFIRM_TITLE']) ?></h2></div>
+  <div class="lb-modal-content">
+    <p id="lg-confirm-text"></p>
+    <button class="lb-btn lb-btn-danger" type="button" id="lg-confirm-yes"><?= h($L['UI.YES_DELETE']) ?></button>
+    <button class="lb-btn" type="button" onclick="document.getElementById('lg-confirm').close()"><?= h($L['UI.CANCEL']) ?></button>
+  </div>
+</dialog>
+<script>
+function lgConfirm(text, onYes) {
+  var d = document.getElementById('lg-confirm');
+  document.getElementById('lg-confirm-text').textContent = text;
+  document.getElementById('lg-confirm-yes').onclick = function () { d.close(); onYes(); };
+  d.showModal();
+}
+</script>
+</div>
+<?php
 LBWeb::lbfooter();

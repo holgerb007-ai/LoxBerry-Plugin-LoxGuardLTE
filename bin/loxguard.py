@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon (v0.3.2).
+"""LoxGuard LTE daemon (v0.4.0-beta.1).
 
 Alarm system for LoxBerry: every SMS is the result of a confirmed state change
 of a defined alarm (normal -> suspect -> alarm -> clear). Manual SMS from
@@ -123,10 +123,44 @@ def own_or_default(value, default):
 # ==========================================================================
 # Helpers
 # ==========================================================================
+# LoxBerry topics are published under the short host name (default "loxberry")
+LBHOST = socket.gethostname().split(".")[0]
+GW_KEEPALIVE_TOPIC = f"{LBHOST}/mqttgateway/keepaliveepoch"
+HEALTHCHECK_TOPIC = f"{LBHOST}/healthcheck/summary"
+
+
 def setup_logging():
-    os.makedirs(LOG_DIR, exist_ok=True)  # RAM disk, recreated after boot
-    logging.basicConfig(filename=os.path.join(LOG_DIR, "loxguard.log"), level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s")
+    """Log file registered by daemon/daemon in the LoxBerry log database (Logs tab);
+    line format like LoxBerry's own logs: <INFO>, <WARNING>, <ERROR> ..."""
+    logfile = os.environ.get("LOXGUARD_LOGFILE") or os.path.join(LOG_DIR, "loxguard.log")
+    os.makedirs(os.path.dirname(logfile), exist_ok=True)  # RAM disk, recreated after boot
+    logging.basicConfig(filename=logfile, level=logging.INFO,
+                        format="%(asctime)s <%(levelname)s> %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+    apply_loglevel()
+
+
+def lb_loglevel():
+    """Log level chosen in LoxBerry's plugin management (0..7), None if unknown."""
+    try:
+        with open(os.path.join(LBHOMEDIR, "data/system/plugindatabase.json"), encoding="utf-8") as fh:
+            db = json.load(fh)
+        plugins = db.get("plugins", db) if isinstance(db, dict) else {}
+        for p in (plugins.values() if isinstance(plugins, dict) else plugins):
+            if isinstance(p, dict) and PLUGIN in (p.get("name"), p.get("folder")):
+                return int(p.get("loglevel"))
+    except Exception:
+        pass
+    env = os.environ.get("LOXGUARD_LOGLEVEL", "")
+    return int(env) if env.isdigit() else None
+
+
+def apply_loglevel():
+    lvl = lb_loglevel()
+    if lvl is None:
+        lvl = 6
+    py = logging.ERROR if lvl <= 3 else logging.WARNING if lvl == 4 else logging.INFO if lvl <= 6 else logging.DEBUG
+    if logging.getLogger().level != py:
+        logging.getLogger().setLevel(py)
 
 
 def merge(defaults, cfg):
@@ -398,7 +432,7 @@ class Mqtt:
         self.connected = True
         log.info("MQTT connected (%s)", rc)
         for t in (f"{self.base}/sms/#", f"{self.base}/alarm/#", f"{self.base}/miniserver/#",
-                  f"{self.base}/ack/#", "loxberry/mqttgateway/keepaliveepoch", "loxberry/healthcheck/summary"):
+                  f"{self.base}/ack/#", GW_KEEPALIVE_TOPIC, HEALTHCHECK_TOPIC):
             client.subscribe(t)
         client.publish(f"{self.base}/status/daemon", "online", retain=True)
 
@@ -483,6 +517,10 @@ class LoxGuard:
             return 0
 
     def reload_if_changed(self):
+        now = time.time()
+        if now - getattr(self, "_lvl_checked", 0) > 30:  # log level changed in the plugin management
+            self._lvl_checked = now
+            apply_loglevel()
         mt = self._mtime()
         if mt != self.cfg_mtime:
             self.cfg_mtime = mt
@@ -598,10 +636,10 @@ class LoxGuard:
     def on_mqtt(self, topic, payload):
         base = self.cfg["mqtt"]["base_topic"].strip("/")
         try:
-            if topic == "loxberry/mqttgateway/keepaliveepoch":
+            if topic == GW_KEEPALIVE_TOPIC:
                 self.gw_keepalive = time.time()
                 return
-            if topic == "loxberry/healthcheck/summary":
+            if topic == HEALTHCHECK_TOPIC:
                 self.hc_summary = json.loads(payload)
                 return
             if not topic.startswith(base + "/"):
@@ -788,7 +826,10 @@ class LoxGuard:
         # LoxBerry healthcheck summary
         if self.hc_summary is not None:
             errors = int(self.hc_summary.get("errors", 0) or 0)
-            actions["healthcheck"] = self.observe("healthcheck", errors > 0, self.t("errors", n=errors))
+            detail = self.t("errors", n=errors)
+            if str(self.hc_summary.get("errorstrings") or "").strip():
+                detail += ": " + str(self.hc_summary["errorstrings"]).strip()
+            actions["healthcheck"] = self.observe("healthcheck", errors > 0, detail)
 
         # under-voltage
         uv = undervoltage()

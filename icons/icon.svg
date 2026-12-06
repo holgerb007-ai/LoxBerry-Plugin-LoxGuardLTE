@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- LoxGuard LTE: green shield with signal bars -->
+  <path d="M128 16 L224 46 L224 120 C224 166 186 206 128 240 C70 206 32 166 32 120 L32 46 Z" fill="#69c350"/>
+  <rect x="68" y="144" width="22" height="32" rx="2" fill="#ffffff"/>
+  <rect x="100" y="120" width="22" height="56" rx="2" fill="#ffffff"/>
+  <rect x="132" y="96" width="22" height="80" rx="2" fill="#ffffff"/>
+  <rect x="164" y="72" width="22" height="104" rx="2" fill="#ffffff"/>
+</svg>

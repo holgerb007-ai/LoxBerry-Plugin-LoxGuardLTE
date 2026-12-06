@@ -3,6 +3,20 @@
 PLUGINNAME=REPLACELBPPLUGINDIR
 . /etc/environment
 pkill -f "bin/plugins/$PLUGINNAME/loxguard.py" 2>/dev/null
-mkdir -p "$LBHOMEDIR/log/plugins/$PLUGINNAME" && chown loxberry:loxberry "$LBHOMEDIR/log/plugins/$PLUGINNAME"
-su loxberry -s /bin/bash -c "nohup python3 $LBHOMEDIR/bin/plugins/$PLUGINNAME/loxguard.py >/dev/null 2>&1 &"
+LOGDIR="$LBHOMEDIR/log/plugins/$PLUGINNAME"
+mkdir -p "$LOGDIR" && chown loxberry:loxberry "$LOGDIR"
+
+# Register the log in the LoxBerry log database so it shows up in the Log Manager / Logs tab.
+# initlog.php prints: "<filename>" <loglevel> <dbkey>
+LOGFILE=""
+LOGLEVEL=""
+if [ -x "$LBHOMEDIR/libs/bashlib/initlog.php" ]; then
+	LOG=($(su loxberry -s /bin/bash -c "$LBHOMEDIR/libs/bashlib/initlog.php --name=daemon --package=$PLUGINNAME --logdir=$LOGDIR '--message=LoxGuard LTE started'" 2>/dev/null))
+	LOGFILE=${LOG[0]//\"}
+	LOGLEVEL=${LOG[1]}
+fi
+[ -z "$LOGFILE" ] && LOGFILE="$LOGDIR/loxguard.log"
+touch "$LOGFILE" && chown loxberry:loxberry "$LOGFILE"
+
+su loxberry -s /bin/bash -c "LOXGUARD_LOGFILE='$LOGFILE' LOXGUARD_LOGLEVEL='$LOGLEVEL' nohup python3 $LBHOMEDIR/bin/plugins/$PLUGINNAME/loxguard.py >/dev/null 2>&1 &"
 exit 0

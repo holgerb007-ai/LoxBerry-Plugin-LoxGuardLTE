@@ -8,11 +8,11 @@
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.SUSPECT_INTERVAL']) ?></label>
     <div class="lb-form-field"><input class="lb-input" type="number" min="5" name="c_suspect" value="<?= h(cv($checks, 'suspect_interval_seconds', 10)) ?>"></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.TCP']) ?></label>
-    <div class="lb-form-field"><textarea class="lb-input" name="c_tcp" rows="3"><?= h(implode("\n", cv($checks, 'tcp_targets', array('1.1.1.1:443', '9.9.9.9:443', '8.8.8.8:53')))) ?></textarea></div></div>
+    <div class="lb-form-field"><textarea class="lb-textarea" name="c_tcp" rows="3"><?= h(implode("\n", cv($checks, 'tcp_targets', array('1.1.1.1:443', '9.9.9.9:443', '8.8.8.8:53')))) ?></textarea></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.DNS']) ?></label>
-    <div class="lb-form-field"><textarea class="lb-input" name="c_dns" rows="2"><?= h(implode("\n", cv($checks, 'dns_names', array('www.loxone.com', 'www.google.com')))) ?></textarea></div></div>
+    <div class="lb-form-field"><textarea class="lb-textarea" name="c_dns" rows="2"><?= h(implode("\n", cv($checks, 'dns_names', array('www.loxone.com', 'www.google.com')))) ?></textarea></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.HTTP']) ?></label>
-    <div class="lb-form-field"><textarea class="lb-input" name="c_http" rows="2"><?= h(implode("\n", cv($checks, 'http_targets', array('http://connectivitycheck.gstatic.com/generate_204')))) ?></textarea></div></div>
+    <div class="lb-form-field"><textarea class="lb-textarea" name="c_http" rows="2"><?= h(implode("\n", cv($checks, 'http_targets', array('http://connectivitycheck.gstatic.com/generate_204')))) ?></textarea></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MS_PING']) ?></label>
     <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="c_ms_ping" value="1" <?= cv($checks, 'use_miniserver_ping', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
   <div class="lb-form-help hint"><?= h($L['SET.MS_PING_HELP']) ?></div>

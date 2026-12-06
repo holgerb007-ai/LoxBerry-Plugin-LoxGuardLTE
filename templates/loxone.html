@@ -3,7 +3,7 @@
   <p><?= h($L['LOX.INTRO']) ?></p>
   <h3><?= h($L['LOX.OUT_TITLE']) ?></h3>
   <table class="lb-table">
-    <tr><th>Topic</th><th>Payload</th><th><?= h($L['LOX.MEANING']) ?></th></tr>
+    <thead><tr><th>Topic</th><th>Payload</th><th><?= h($L['LOX.MEANING']) ?></th></tr></thead>
     <tr><td><code><?= h($base) ?>/alarm/&lt;ID&gt;</code></td><td>1 / 0</td><td><?= h($L['LOX.ALARM']) ?></td></tr>
     <tr><td><code><?= h($base) ?>/sms</code></td><td><?= h($L['LOX.TEXT']) ?></td><td><?= h($L['LOX.SMS_ALL']) ?></td></tr>
     <tr><td><code><?= h($base) ?>/sms/&lt;<?= h($L['LOX.NAME_GROUP']) ?>&gt;</code></td><td><?= h($L['LOX.TEXT']) ?></td><td><?= h($L['LOX.SMS_ONE']) ?></td></tr>
@@ -13,7 +13,7 @@
   </table>
   <h3><?= h($L['LOX.IN_TITLE']) ?></h3>
   <table class="lb-table">
-    <tr><th>Topic</th><th><?= h($L['LOX.MEANING']) ?></th></tr>
+    <thead><tr><th>Topic</th><th><?= h($L['LOX.MEANING']) ?></th></tr></thead>
     <tr><td><code><?= h($base) ?>/alarm_state/&lt;ID&gt;</code></td><td><?= h($L['LOX.STATE']) ?></td></tr>
     <tr><td><code><?= h($base) ?>/alarm_ack/&lt;ID&gt;</code></td><td><?= h($L['LOX.ACKED']) ?></td></tr>
     <tr><td><code><?= h($base) ?>/status/internet</code></td><td>1 = online, 0 = offline</td></tr>
