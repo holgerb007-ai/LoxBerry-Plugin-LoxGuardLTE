@@ -4,7 +4,7 @@
 
 LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. Funktioniert auch, wenn Internet oder Router ausgefallen sind. Der Datenaustausch mit dem Loxone Miniserver läuft über MQTT.
 
-> **Status: in Entwicklung (v0.4.0-beta.3).** Noch nicht für den Produktivbetrieb geeignet.
+> **Status: in Entwicklung (v0.4.0-beta.4).** Noch nicht für den Produktivbetrieb geeignet.
 > LoxGuard ersetzt keine zertifizierte Alarmanlage oder Notrufeinrichtung.
 
 ## Funktionen
@@ -14,7 +14,8 @@ LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. 
 - Eigene Alarme aus der Loxone Config per MQTT (`loxguard/alarm/<ID>` 1/0) mit Priorität Kritisch, Normal oder Info
 - SMS jederzeit auch ohne Störung (`loxguard/sms`, `loxguard/sms/<Name|Gruppe>`, Weboberfläche)
 - Bis zu 100 Empfänger, nach Priorität durchnummeriert; ein wichtigerer Alarm unterbricht einen laufenden Versand
-- Erinnerungen und Quittierung per SMS-Antwort (OK, QUITT oder ACK), per MQTT oder in der Weboberfläche; STATUS per SMS
+- Gruppen mit Rechten: welche Alarme eine Gruppe bekommt und ob sie quittieren darf
+- Erinnerungen und Quittierung per SMS-Antwort (OK, QUITT oder ACK; nur Gruppen mit Quittierrecht, nur eigene Alarme), per MQTT oder in der Weboberfläche; STATUS per SMS; unbekannte Nummern werden ignoriert
 - Weboberfläche und SMS auf Deutsch und Englisch (SMS-Sprache einstellbar)
 
 ## Hardware
@@ -37,7 +38,7 @@ Apache License 2.0, siehe [LICENSE](LICENSE).
 
 LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It keeps working when the internet connection or the router is down. Data is exchanged with the Loxone Miniserver via MQTT.
 
-> **Status: in development (v0.4.0-beta.3).** Not yet ready for production use.
+> **Status: in development (v0.4.0-beta.4).** Not yet ready for production use.
 > LoxGuard does not replace a certified alarm system or emergency call device.
 
 ### Features
@@ -47,7 +48,8 @@ LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It 
 - Own alarms from Loxone Config via MQTT (`loxguard/alarm/<ID>` 1/0) with priority critical, normal or info
 - Send SMS at any time, not only on faults (`loxguard/sms`, `loxguard/sms/<name|group>`, web interface)
 - Up to 100 recipients, numbered by priority; a more important alarm interrupts a running send-out
-- Reminders and acknowledgement by SMS reply (OK, QUITT or ACK), via MQTT or in the web interface; STATUS by SMS
+- Groups with rights: which alarms a group receives and whether it may acknowledge
+- Reminders and acknowledgement by SMS reply (OK, QUITT or ACK; only groups with the acknowledge right, only for alarms the sender receives), via MQTT or in the web interface; STATUS by SMS; unknown numbers are ignored
 - Web interface and SMS in German and English (SMS language configurable)
 
 ### Hardware

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0-beta.4
+- Texte: Hinweis auf Quittierrecht der Gruppe bei den SMS-Befehlen (Loxone-Seite, README, Wiki-Entwurf)
+
 ## 0.4.0-beta.3
 - Gruppen mit Rechten statt Einzelrechten: pro Gruppe „bekommt“ (alles / Kritisch + Normal / nur Kritisch) und „darf quittieren“; Empfänger bekommen die Rechte ihrer Gruppen (Gruppen per Haken wählen)
 - Standard: „Familie“ bekommt alles und darf quittieren, „Nachbarn“ nur kritische Alarme ohne Quittieren
