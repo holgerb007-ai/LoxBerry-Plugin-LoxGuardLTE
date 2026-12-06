@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon (v0.4.0-beta.5).
+"""LoxGuard LTE daemon (v0.4.0-beta.6).
 
 Alarm system for LoxBerry: every SMS is the result of a confirmed state change
 of a defined alarm (normal -> suspect -> alarm -> clear). Manual SMS from
@@ -542,6 +542,7 @@ class LoxGuard:
         self.hc_summary = None             # LoxBerry healthcheck summary
         self.internet_cause = ""
         self.route_via_modem = ""
+        self.route_iface = ""
         self.idx = None
         self.modem = {}
         self.next_check = 0
@@ -941,6 +942,7 @@ class LoxGuard:
         # If the default route runs over it, the internet check measures LTE instead of the
         # house connection and data costs money: warn loudly.
         iface = default_route_iface() or ""
+        self.route_iface = iface
         via = iface if iface and (iface in self.modem.get("net_ports", []) or iface.startswith(("ppp", "wwan"))) else ""
         if via != self.route_via_modem:
             if via:
@@ -985,7 +987,7 @@ class LoxGuard:
                 "acked": {aid: a.acked_by for aid, a in self.alarms.items() if a.acked_by},
                 "cause": self.internet_cause, "modem": self.modem,
                 "last_sms": self.last_sms, "sent_total": self.sent_total, "queue": len(self.queue),
-                "mqtt": self.mqtt.connected, "route_via_modem": self.route_via_modem, "miniserver_internet": self.ms_internet,
+                "mqtt": self.mqtt.connected, "route_via_modem": self.route_via_modem, "route_iface": self.route_iface, "miniserver_internet": self.ms_internet,
                 "miniserver_seen": int(self.ms_seen) if self.ms_seen else None,
             })
         except OSError as exc:

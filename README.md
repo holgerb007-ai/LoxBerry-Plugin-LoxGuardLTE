@@ -4,7 +4,7 @@
 
 LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. Funktioniert auch, wenn Internet oder Router ausgefallen sind. Der Datenaustausch mit dem Loxone Miniserver läuft über MQTT.
 
-> **Status: in Entwicklung (v0.4.0-beta.5).** Noch nicht für den Produktivbetrieb geeignet.
+> **Status: in Entwicklung (v0.4.0-beta.6).** Noch nicht für den Produktivbetrieb geeignet.
 > LoxGuard ersetzt keine zertifizierte Alarmanlage oder Notrufeinrichtung.
 
 ## Funktionen
@@ -40,7 +40,7 @@ Apache License 2.0, siehe [LICENSE](LICENSE).
 
 LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It keeps working when the internet connection or the router is down. Data is exchanged with the Loxone Miniserver via MQTT.
 
-> **Status: in development (v0.4.0-beta.5).** Not yet ready for production use.
+> **Status: in development (v0.4.0-beta.6).** Not yet ready for production use.
 > LoxGuard does not replace a certified alarm system or emergency call device.
 
 ### Features

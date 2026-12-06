@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0-beta.6
+- Statusseite: Zeile „Internet-Route“ immer sichtbar (z. B. eth0 / LAN grün, rote Warnung bei Route über das Modem)
+
 ## 0.4.0-beta.5
 - Modem-Hersteller und -Modell auf der Statusseite
 - Warnung (Statusseite, Log, MQTT `loxguard/status/route_via_modem`), wenn die Standardroute über die Netzwerkschnittstelle des Modems läuft (z. B. Quectel EG800K mit cdc_ether)

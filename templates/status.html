@@ -28,6 +28,10 @@ $scolor = array(0 => '#e5f4e4', 1 => '#f9eeda', 2 => '#fbebeb');
       echo isset($m['error']) ? h($m['error']) : h((!empty($m['model']) ? $m['model'] . ': ' : '') . $m['state'] . ', ' . $m['operator'] . ', ' . $L['STATUS.SIGNAL'] . ' ' . $m['signal'] . ' %, ' . $m['access_tech']); ?></td></tr>
 <?php if (!empty($status['route_via_modem'])): ?>
     <tr style="background:#fbebeb"><td>&#x26A0; <?= h($L['STATUS.ROUTE']) ?></td><td><?= h(sprintf($L['STATUS.ROUTE_VIA_MODEM'], $status['route_via_modem'])) ?></td></tr>
+<?php elseif (isset($status['route_iface'])):
+    $ri = (string)$status['route_iface'];
+    $kind = preg_match('/^(wlan|wl)/', $ri) ? 'WLAN' : 'LAN'; ?>
+    <tr style="background:<?= $ri !== '' ? '#e5f4e4' : '#f9eeda' ?>"><td><?= h($L['STATUS.ROUTE']) ?></td><td><?= $ri !== '' ? h("$ri / $kind") : h($L['STATUS.ROUTE_NONE']) ?></td></tr>
 <?php endif; ?>
     <tr><td>MQTT</td><td><?= $status['mqtt'] ? h($L['STATUS.MQTT_OK'] . " ($base/...)") : h($L['STATUS.MQTT_OFF']) ?></td></tr>
     <tr><td><?= h($L['STATUS.MINISERVER_MQTT']) ?></td><td><?= $status['miniserver_seen'] ? date($L['UI.DATETIME_SHORT'], $status['miniserver_seen']) : h($L['STATUS.MS_NONE']) ?></td></tr>
