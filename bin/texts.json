@@ -40,7 +40,9 @@
     "test": "Test-SMS",
     "no_answer": "keine Antwort",
     "no_address": "keine Adresse",
-    "errors": "{n} Fehler"
+    "errors": "{n} Fehler",
+    "not_allowed": "Du darfst keine Alarme quittieren.",
+    "no_open_own": "Kein offener Alarm, den du quittieren darfst."
   },
   "en": {
     "names": {
@@ -83,6 +85,8 @@
     "test": "Test SMS",
     "no_answer": "no answer",
     "no_address": "no address",
-    "errors": "{n} errors"
+    "errors": "{n} errors",
+    "not_allowed": "You are not allowed to acknowledge alarms.",
+    "no_open_own": "No open alarm you are allowed to acknowledge."
   }
 }

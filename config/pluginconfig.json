@@ -16,6 +16,6 @@
   "language": "auto",
   "messages": {"prefix": "LoxGuard:", "combined": ""},
   "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
-  "ack": {"enabled": true, "keywords": ["OK", "QUITT"], "notify_others": true, "hint": ""},
+  "ack": {"enabled": true, "keywords": ["OK", "QUITT"], "notify_others": true, "hint": "", "only_own": true},
   "mqtt": {"base_topic": "loxguard"}
 }

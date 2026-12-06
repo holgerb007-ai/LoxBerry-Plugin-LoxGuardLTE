@@ -34,7 +34,9 @@
     <div class="lb-form-field"><input class="lb-input" type="text" name="ack_hint" value="<?= h(own(cv($ack, 'hint', ''))) ?>" placeholder="<?= h($TS['ack_hint']) ?>"></div></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_NOTIFY']) ?></label>
     <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="ack_notify" value="1" <?= cv($ack, 'notify_others', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
-  <div class="lb-form-help hint"><?= h($L['SET.ACK_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.ACK_ONLY_OWN']) ?></label>
+    <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="ack_only_own" value="1" <?= cv($ack, 'only_own', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.ACK_HELP']) ?> <?= h($L['SET.ACK_ONLY_OWN_HELP']) ?></div>
 </div>
 <div class="lb-card">
   <h2><?= h($L['SET.SMS_TITLE']) ?></h2>

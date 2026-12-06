@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon (v0.4.0-beta.1).
+"""LoxGuard LTE daemon (v0.4.0-beta.2).
 
 Alarm system for LoxBerry: every SMS is the result of a confirmed state change
 of a defined alarm (normal -> suspect -> alarm -> clear). Manual SMS from
@@ -88,7 +88,7 @@ DEFAULTS = {
     "messages": {"prefix": "LoxGuard:", "combined": ""},
     "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
     "mqtt": {"base_topic": "loxguard"},
-    "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": ""},
+    "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": "", "only_own": True},
 }
 
 
@@ -692,9 +692,23 @@ class LoxGuard:
     def active_alarms(self):
         return [a for a in self.alarms.values() if a.state == ACTIVE]
 
-    def acknowledge(self, aid, who, notify=True):
-        """Acknowledge one alarm (aid) or all running alarms (aid None). Stops reminders."""
-        hit = [a for a in self.active_alarms() if (aid is None or a.id == aid) and not a.acked_by]
+    def may_ack(self, r, a):
+        """May recipient r acknowledge alarm a by SMS? Needs the "may acknowledge" flag and,
+        with ack.only_own, the alarm must be one that r receives (group + priority)."""
+        if not r.get("enabled", True) or not r.get("can_ack", True):
+            return False
+        if not self.cfg["ack"].get("only_own", True):
+            return True
+        conf = self.conf(a.id) or {}
+        prio = conf.get("priority", "normal")
+        return any(same_number(x["number"], r["number"])
+                   for x in self.recipients(groups=conf.get("groups") or None, priority=prio))
+
+    def acknowledge(self, aid, who, notify=True, sender=None):
+        """Acknowledge one alarm (aid) or all running alarms (aid None). Stops reminders.
+        sender: recipient who answered by SMS (permission check); None = Loxone / web UI."""
+        hit = [a for a in self.active_alarms() if (aid is None or a.id == aid) and not a.acked_by
+               and (sender is None or self.may_ack(sender, a))]
         for a in hit:
             a.acked_by = who
             history("ack", alarm=a.id, by=who)
@@ -729,9 +743,15 @@ class LoxGuard:
             cmd = words[0].upper() if words else ""
             keywords = set(ACK_WORDS) | {k.upper() for k in self.cfg["ack"].get("keywords", [])}
             if cmd in keywords:
-                hit = self.acknowledge(words[1].lower() if len(words) > 1 else None, sender.get("name", number))
+                if not sender.get("enabled", True) or not sender.get("can_ack", True):
+                    log.warning("acknowledgement by %s refused (not allowed)", sender.get("name", number))
+                    self.enqueue("antwort", "info", [sender], self.t("not_allowed"))
+                    continue
+                open_before = [a for a in self.active_alarms() if not a.acked_by]
+                hit = self.acknowledge(words[1].lower() if len(words) > 1 else None, sender.get("name", number),
+                                       sender=sender)
                 if not hit:
-                    self.enqueue("antwort", "info", [sender], self.t("no_open"))
+                    self.enqueue("antwort", "info", [sender], self.t("no_open_own" if open_before else "no_open"))
             elif cmd == "STATUS":
                 act = self.active_alarms()
                 acked = " (" + self.t("acked") + ")"

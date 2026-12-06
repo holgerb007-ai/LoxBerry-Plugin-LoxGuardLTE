@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.2
+- Quittier-Rechte: pro Empfänger „darf quittieren“; neu (Standard an): man kann nur Alarme quittieren, die man selbst nach Gruppe und Priorität bekommt
+- Antwort-SMS, wenn jemand nicht quittieren darf; SMS von unbekannten Nummern werden weiterhin ignoriert
+
 ## 0.4.0-beta.1
 - LoxBerry 4: Versionsschema für Vorabversionen (x.y.z-beta.N), Betas nur über prerelease.cfg
 - Plugin-Icon als SVG (icons/icon.svg), PNG-Icons daraus neu erzeugt

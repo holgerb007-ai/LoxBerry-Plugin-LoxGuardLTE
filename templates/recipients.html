@@ -7,6 +7,7 @@ function rec_row($i, $r, $L, $PRIOS) { ?>
       <td><input class="lb-input" type="text" name="r_groups[<?= $i ?>]" value="<?= h(implode(', ', $r['groups'])) ?>"></td>
       <td><select class="lb-select" name="r_min[<?= $i ?>]"><?php foreach ($PRIOS as $p) echo '<option value="' . $p . '"' . ($r['min_priority'] === $p ? ' selected' : '') . '>' . h($L['REC.MIN_' . strtoupper($p)]) . '</option>'; ?></select></td>
       <td><input type="checkbox" name="r_enabled[<?= $i ?>]" <?= !empty($r['enabled']) ? 'checked' : '' ?>></td>
+      <td><input type="checkbox" name="r_ack[<?= $i ?>]" <?= !isset($r['can_ack']) || $r['can_ack'] ? 'checked' : '' ?>></td>
       <td><button class="lb-btn lb-btn-sm lb-btn-danger" type="button" data-saved="<?= $r['number'] !== '' ? 1 : 0 ?>" onclick="delRec(this)"><?= h($L['REC.DELETE']) ?></button></td>
     </tr>
 <?php }
@@ -24,7 +25,7 @@ foreach ($rows as $r) $next = max($next, (int)$r['order'] + 1);
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['REC.GROUPS']) ?></label>
     <div class="lb-form-field"><input class="lb-input" type="text" name="groups" value="<?= h(implode(', ', $groups)) ?>"></div></div>
   <table class="lb-table" id="rec-table">
-    <thead><tr><th><?= h($L['REC.ORDER']) ?></th><th><?= h($L['REC.NAME']) ?></th><th><?= h($L['REC.NUMBER']) ?></th><th><?= h($L['REC.GROUPS_COL']) ?></th><th><?= h($L['REC.RECEIVES']) ?></th><th><?= h($L['REC.ACTIVE']) ?></th><th></th></tr></thead>
+    <thead><tr><th><?= h($L['REC.ORDER']) ?></th><th><?= h($L['REC.NAME']) ?></th><th><?= h($L['REC.NUMBER']) ?></th><th><?= h($L['REC.GROUPS_COL']) ?></th><th><?= h($L['REC.RECEIVES']) ?></th><th><?= h($L['REC.ACTIVE']) ?></th><th><?= h($L['REC.CAN_ACK']) ?></th><th></th></tr></thead>
     <tbody>
 <?php foreach ($rows as $i => $r) rec_row($i, array_merge(array('groups' => array(), 'min_priority' => 'info', 'enabled' => true, 'order' => $i + 1), $r), $L, $PRIOS);
       if (!count($rows)) rec_row(0, array('order' => 1, 'name' => '', 'number' => '', 'groups' => $groups ? array($groups[0]) : array(), 'min_priority' => 'info', 'enabled' => true), $L, $PRIOS); ?>

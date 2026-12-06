@@ -90,6 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$cfg['ack']['enabled'] = post('ack_enabled') === '1';
 		$cfg['ack']['keywords'] = list_from(strtoupper(post('ack_keywords', 'OK, QUITT')));
 		$cfg['ack']['notify_others'] = post('ack_notify') === '1';
+		$cfg['ack']['only_own'] = post('ack_only_own') === '1';
 		$cfg['ack']['hint'] = post('ack_hint');
 		$cfg['language'] = in_array(post('language'), $LANGS) ? post('language') : 'auto';
 		$topic = trim(preg_replace('/[^A-Za-z0-9_\/-]/', '', post('mqtt_base', 'loxguard')), '/');
@@ -110,6 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 				'groups' => list_from(pa('r_groups', $i)),
 				'min_priority' => in_array($mp, $PRIOS) ? $mp : 'info',
 				'enabled' => isset($_POST['r_enabled'][$i]),
+				'can_ack' => isset($_POST['r_ack'][$i]),
 			);
 		}
 		usort($out, function ($a, $b) { return $a['order'] - $b['order']; });
