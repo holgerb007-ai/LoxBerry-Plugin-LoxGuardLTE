@@ -107,6 +107,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$cfg['language'] = in_array(post('language'), $LANGS) ? post('language') : 'auto';
 		$cfg['modem']['auto_enable'] = post('modem_auto') === '1';
 		$cfg['modem']['pin'] = substr(preg_replace('/\D/', '', post('modem_pin')), 0, 8);
+		$smsc = preg_replace('/[^0-9+]/', '', post('modem_smsc'));
+		$cfg['modem']['smsc'] = preg_match('/^\+?[0-9]{3,20}$/', $smsc) ? $smsc : '';
 		$topic = trim(preg_replace('/[^A-Za-z0-9_\/-]/', '', post('mqtt_base', 'loxguard')), '/');
 		$cfg['mqtt']['base_topic'] = $topic !== '' ? $topic : 'loxguard';
 		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];

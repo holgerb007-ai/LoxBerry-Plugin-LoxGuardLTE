@@ -92,8 +92,9 @@ DEFAULTS = {
     "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
     "mqtt": {"base_topic": "loxguard"},
     "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": "", "only_own": True},
-    # modem: switch on a "disabled" modem automatically, unlock the SIM with this PIN
-    "modem": {"auto_enable": True, "pin": ""},
+    # modem: switch on a "disabled" modem automatically, unlock the SIM with this PIN,
+    # optional SMS centre number (e.g. o2 Germany +491760000443)
+    "modem": {"auto_enable": True, "pin": "", "smsc": ""},
 }
 
 
@@ -394,16 +395,25 @@ def clean_text(text, max_len):
     return re.sub(r"[\'\"\\]", " ", str(text)).replace("\r", " ").strip()[:max_len]
 
 
-def send_sms(idx, number, text):
+def send_sms(idx, number, text, smsc=""):
     if not re.fullmatch(r"\+?[0-9]{3,20}", number):
         raise ValueError(f"invalid number {number!r}")
-    out = mmcli("-m", idx, f"--messaging-create-sms=text='{text}',number='{number}'")
+    props = f"text='{text}',number='{number}'"
+    if re.fullmatch(r"\+?[0-9]{3,20}", smsc or ""):
+        props += f",smsc='{smsc}'"   # SMS centre of the provider, if the SIM has none or a wrong one
+    out = mmcli("-m", idx, "--messaging-create-sms=" + props)
     match = re.search(r"/SMS/(\d+)", out)
     if not match:
         raise RuntimeError("SMS konnte nicht angelegt werden: " + out.strip())
     sms = match.group(1)
     try:
         mmcli("-s", sms, "--send", timeout=90)
+    except RuntimeError as exc:
+        # +CMS ERROR 350 (Qualcomm catch-all): the network refused the SMS
+        if re.search(r"error: 350\b", str(exc)):
+            raise RuntimeError(f"{exc} - network refused the SMS: check SIM credit / SMS option "
+                               "and the SMS centre number (settings, LTE modem)") from None
+        raise
     finally:
         try:
             mmcli("-m", idx, f"--messaging-delete-sms={sms}")
@@ -692,7 +702,7 @@ class LoxGuard:
             try:
                 if self.idx is None:
                     self.idx = modem_index()
-                send_sms(self.idx, r["number"], text)
+                send_sms(self.idx, r["number"], text, self.cfg.get("modem", {}).get("smsc", ""))
                 ok = True
                 break
             except Exception as exc:

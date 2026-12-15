@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.8
+- SMS-Zentrale (SMSC) einstellbar unter Einstellungen → LTE-Modem, für SIM-Karten ohne oder mit falscher SMSC-Nummer
+- SMS-Fehler „error 350“ (Netz lehnt SMS ab) mit Hinweis auf Guthaben/SMS-Option und SMSC in Log und Historie
+
 ## 0.4.0-beta.7
 - Fibocom NL668-EU (Mcuzone M4GUSB, USB `05c6:90b6`): udev-Regel bindet den Treiber `option` (ttyUSB0–2) und gibt das Modem für ModemManager frei, auch nach Neustart; bei der Installation wird ein eingestecktes Modem sofort eingebunden
 - Modem im Zustand „disabled“ wird automatisch eingeschaltet (abschaltbar unter Einstellungen → LTE-Modem)
