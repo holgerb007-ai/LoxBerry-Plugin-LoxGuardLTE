@@ -576,6 +576,7 @@ class LoxGuard:
         self.bad_pin = None                # PIN that the SIM refused: never try it again
         self._last_hint = ""
         self.cgsms_checked = (None, 0)     # (modem index, time) of the last AT+CGSMS check
+        self.started = time.monotonic()
         self.next_check = 0
         self.mqtt = Mqtt(self.cfg["mqtt"]["base_topic"], self.on_mqtt)
 
@@ -964,11 +965,19 @@ class LoxGuard:
             self.modem = modem_status(self.idx)
             self.prepare_modem()
             bad = self.modem["state"] not in ("registered", "connected", "connecting", "enabled")
+            # right after boot / ModemManager start the modem is still being probed,
+            # enabled and registered: show "starting" instead of a suspected fault
+            if bad and self.modem["state"] not in ("failed", "locked") and self.modem_starting():
+                self.modem["starting"] = True
+                bad = False
             actions["modem"] = self.observe("modem", bad, self.t("modem_state", state=self.modem["state"]))
         except Exception as exc:
             self.modem = {"state": "error", "error": str(exc)}
             self.idx = None
-            actions["modem"] = self.observe("modem", True, str(exc))
+            starting = self.modem_starting()
+            if starting:
+                self.modem["starting"] = True
+            actions["modem"] = self.observe("modem", not starting, str(exc))
 
         # Some modems (e.g. Quectel EG800K with cdc_ether) bring their own network interface.
         # If the default route runs over it, the internet check measures LTE instead of the
@@ -1051,6 +1060,17 @@ class LoxGuard:
         if hint and hint != self._last_hint:
             log.warning("modem: %s %s", hint, self.modem.get("failed_reason", ""))
         self._last_hint = hint
+
+    def modem_starting(self, grace=180):
+        """True within `grace` seconds after the daemon (i.e. boot) or ModemManager started."""
+        ref = self.started
+        try:
+            out = subprocess.run(["systemctl", "show", "ModemManager", "-p", "ActiveEnterTimestampMonotonic", "--value"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+            ref = max(ref, int(out) / 1e6) if out.isdigit() and int(out) > 0 else ref
+        except Exception:
+            pass
+        return time.monotonic() - ref < grace
 
     def ensure_sms_domain(self):
         """Allow SMS over the packet domain too (AT+CGSMS=3, circuit switched preferred).

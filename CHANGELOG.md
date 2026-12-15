@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0-beta.11
+- Nach Neustart (System, Plugin oder ModemManager): 3 Minuten Anlaufzeit für das Modem; Statusseite zeigt „Modem startet noch“ statt Verdacht „kein Modem gefunden“ (Zustände failed/locked werden weiter sofort gemeldet)
+
 ## 0.4.0-beta.10
 - Fix SMS über LTE (Fibocom NL668, „error 350“): LoxGuard setzt im Modem `AT+CGSMS=3` (SMS auch über das Datennetz), bei jedem neuen Modem-Objekt und stündlich geprüft; abschaltbar unter Einstellungen → LTE-Modem
 - ModemManager läuft dafür mit `--debug` (erlaubt AT-Befehle über mmcli), Log-Level bleibt WARN; Uninstall nimmt das zurück
