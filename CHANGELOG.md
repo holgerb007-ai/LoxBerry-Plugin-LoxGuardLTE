@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-beta.9
+- Einstellungen → Im- und Export: gespeicherte Konfiguration (Alarme, Empfänger, Gruppen, Einstellungen inkl. LTE-Modem) als JSON-Datei exportieren und wieder importieren
+- Import prüft die Datei, ersetzt alle Einstellungen und sichert die vorherige Konfiguration als `pluginconfig.json.bak`
+- Hinweis: die Exportdatei enthält SIM-PIN und Telefonnummern im Klartext
+
 ## 0.4.0-beta.8
 - SMS-Zentrale (SMSC) einstellbar unter Einstellungen → LTE-Modem, für SIM-Karten ohne oder mit falscher SMSC-Nummer
 - SMS-Fehler „error 350“ (Netz lehnt SMS ab) mit Hinweis auf Guthaben/SMS-Option und SMSC in Log und Historie
