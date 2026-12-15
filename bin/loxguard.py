@@ -411,7 +411,7 @@ def send_sms(idx, number, text, smsc=""):
     except RuntimeError as exc:
         # +CMS ERROR 350 (Qualcomm catch-all): the network refused the SMS
         if re.search(r"error: 350\b", str(exc)):
-            raise RuntimeError(f"{exc} - network refused the SMS: check SIM credit / SMS option "
+            raise RuntimeError(f"{exc} - network refused the SMS: check setting SMS over LTE (AT+CGSMS=3), SIM credit "
                                "and the SMS centre number (settings, LTE modem)") from None
         raise
     finally:
