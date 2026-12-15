@@ -149,6 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$cfg['ack']['hint'] = post('ack_hint');
 		$cfg['language'] = in_array(post('language'), $LANGS) ? post('language') : 'auto';
 		$cfg['modem']['auto_enable'] = post('modem_auto') === '1';
+		$cfg['modem']['sms_via_ps'] = post('modem_ps') === '1';
 		$cfg['modem']['pin'] = substr(preg_replace('/\D/', '', post('modem_pin')), 0, 8);
 		$smsc = preg_replace('/[^0-9+]/', '', post('modem_smsc'));
 		$cfg['modem']['smsc'] = preg_match('/^\+?[0-9]{3,20}$/', $smsc) ? $smsc : '';

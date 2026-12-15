@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.10
+- Fix SMS über LTE (Fibocom NL668, „error 350“): LoxGuard setzt im Modem `AT+CGSMS=3` (SMS auch über das Datennetz), bei jedem neuen Modem-Objekt und stündlich geprüft; abschaltbar unter Einstellungen → LTE-Modem
+- ModemManager läuft dafür mit `--debug` (erlaubt AT-Befehle über mmcli), Log-Level bleibt WARN; Uninstall nimmt das zurück
+
 ## 0.4.0-beta.9
 - Einstellungen → Im- und Export: gespeicherte Konfiguration (Alarme, Empfänger, Gruppen, Einstellungen inkl. LTE-Modem) als JSON-Datei exportieren und wieder importieren
 - Import prüft die Datei, ersetzt alle Einstellungen und sichert die vorherige Konfiguration als `pluginconfig.json.bak`

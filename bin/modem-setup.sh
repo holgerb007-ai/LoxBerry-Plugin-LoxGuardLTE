@@ -6,8 +6,13 @@ RULE=/etc/udev/rules.d/77-loxguard-modem.rules
 SRC="$(dirname "$(readlink -f "$0")")/77-loxguard-modem.rules"
 IDS="05c6:90b6"   # Fibocom NL668-EU
 
+MMCONF=/etc/systemd/system/ModemManager.service.d/loxguard.conf
+
 if [ "$1" = "remove" ]; then
   rm -f "$RULE"
+  if [ -f "$MMCONF" ]; then
+    rm -f "$MMCONF"; systemctl daemon-reload; systemctl try-restart ModemManager
+  fi
   udevadm control --reload-rules 2>/dev/null
   echo "<OK> udev rule removed"
   exit 0
@@ -19,6 +24,19 @@ if ! install -m 644 "$SRC" "$RULE"; then
 fi
 udevadm control --reload-rules 2>/dev/null
 echo "<OK> udev rule installed ($RULE)"
+
+# ModemManager with --debug: allows "mmcli --command" (AT commands), which LoxGuard needs
+# to set AT+CGSMS=3 (SMS over LTE) on modems like the Fibocom NL668. Log level stays at WARN.
+MMBIN=$(command -v ModemManager || echo /usr/sbin/ModemManager)
+WANT="[Service]
+ExecStart=
+ExecStart=$MMBIN --debug --log-level=WARN"
+if [ "$(cat "$MMCONF" 2>/dev/null)" != "$WANT" ]; then
+  mkdir -p "$(dirname "$MMCONF")"
+  printf '%s\n' "$WANT" > "$MMCONF"
+  systemctl daemon-reload
+  systemctl try-restart ModemManager && echo "<OK> ModemManager restarted with --debug (AT commands for SMS setup)"
+fi
 
 # modem already plugged in: bind the driver now instead of waiting for a reboot
 bound=0

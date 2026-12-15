@@ -94,7 +94,7 @@ DEFAULTS = {
     "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": "", "only_own": True},
     # modem: switch on a "disabled" modem automatically, unlock the SIM with this PIN,
     # optional SMS centre number (e.g. o2 Germany +491760000443)
-    "modem": {"auto_enable": True, "pin": "", "smsc": ""},
+    "modem": {"auto_enable": True, "pin": "", "smsc": "", "sms_via_ps": True},
 }
 
 
@@ -575,6 +575,7 @@ class LoxGuard:
         self.next_enable = 0               # earliest time for the next "mmcli -e"
         self.bad_pin = None                # PIN that the SIM refused: never try it again
         self._last_hint = ""
+        self.cgsms_checked = (None, 0)     # (modem index, time) of the last AT+CGSMS check
         self.next_check = 0
         self.mqtt = Mqtt(self.cfg["mqtt"]["base_topic"], self.on_mqtt)
 
@@ -1038,6 +1039,8 @@ class LoxGuard:
                 log.warning("cannot enable the modem: %s", exc)
         elif state == "failed" and m.get("failed_reason"):
             hint = "failed"
+        elif state in ("enabled", "searching", "registered", "connecting", "connected") and mc.get("sms_via_ps", True):
+            self.ensure_sms_domain()
         if state in ("locked", "disabled"):
             try:
                 self.modem = modem_status(self.idx)
@@ -1048,6 +1051,30 @@ class LoxGuard:
         if hint and hint != self._last_hint:
             log.warning("modem: %s %s", hint, self.modem.get("failed_reason", ""))
         self._last_hint = hint
+
+    def ensure_sms_domain(self):
+        """Allow SMS over the packet domain too (AT+CGSMS=3, circuit switched preferred).
+        Some modems (Fibocom NL668) default to 1 = circuit switched only and then get
+        "+CMS ERROR 350" on LTE. Checked for every new modem object and hourly, because the
+        setting is lost when the modem restarts. Needs ModemManager --debug (set by the plugin)."""
+        idx, last = self.cgsms_checked
+        if idx == self.idx and time.time() - last < 3600:
+            return
+        new_modem = idx != self.idx
+        self.cgsms_checked = (self.idx, time.time())
+        if new_modem:
+            try:  # --debug would otherwise fill the journal; mmcli -G DEBUG turns it back on
+                mmcli("-G", "WARN", timeout=15)
+            except Exception:
+                pass
+        try:
+            cur = mmcli("-m", self.idx, "--command=AT+CGSMS?", timeout=15)
+            if re.search(r"\+CGSMS:\s*3\b", cur):
+                return
+            mmcli("-m", self.idx, "--command=AT+CGSMS=3", timeout=15)
+            log.info("SMS domain set to AT+CGSMS=3 (was %s)", cur.strip().replace("\n", " "))
+        except Exception as exc:
+            log.warning("cannot set AT+CGSMS=3 (ModemManager without --debug?): %s", exc)
 
     def publish_status(self):
         p = self.mqtt.publish
