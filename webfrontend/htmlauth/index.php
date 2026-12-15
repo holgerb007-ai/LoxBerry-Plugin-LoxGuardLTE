@@ -105,6 +105,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$cfg['ack']['only_own'] = post('ack_only_own') === '1';
 		$cfg['ack']['hint'] = post('ack_hint');
 		$cfg['language'] = in_array(post('language'), $LANGS) ? post('language') : 'auto';
+		$cfg['modem']['auto_enable'] = post('modem_auto') === '1';
+		$cfg['modem']['pin'] = substr(preg_replace('/\D/', '', post('modem_pin')), 0, 8);
 		$topic = trim(preg_replace('/[^A-Za-z0-9_\/-]/', '', post('mqtt_base', 'loxguard')), '/');
 		$cfg['mqtt']['base_topic'] = $topic !== '' ? $topic : 'loxguard';
 		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];

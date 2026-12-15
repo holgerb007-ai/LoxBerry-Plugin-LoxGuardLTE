@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-beta.7
+- Fibocom NL668-EU (Mcuzone M4GUSB, USB `05c6:90b6`): udev-Regel bindet den Treiber `option` (ttyUSB0–2) und gibt das Modem für ModemManager frei, auch nach Neustart; bei der Installation wird ein eingestecktes Modem sofort eingebunden
+- Modem im Zustand „disabled“ wird automatisch eingeschaltet (abschaltbar unter Einstellungen → LTE-Modem)
+- SIM-PIN einstellbar: falsche PIN wird nur einmal versucht, nie bei weniger als 2 Restversuchen; Hinweis auf der Statusseite bei fehlender/falscher PIN oder PUK
+- DietPi: fehlt der Hostname in /etc/hosts („sudo: unable to resolve host“), trägt die Installation ihn ein; die Meldung erscheint nicht mehr in Modem-Fehlern
+
 ## 0.4.0-beta.6
 - Statusseite: Zeile „Internet-Route“ immer sichtbar (z. B. eth0 / LAN grün, rote Warnung bei Route über das Modem)
 

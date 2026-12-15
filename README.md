@@ -20,7 +20,7 @@ LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. 
 
 ## Hardware
 
-Getestet wird mit Raspberry Pi 5 + Mcuzone M4GUSB (Modul NL668-EU, USB). Jedes Modem, das von ModemManager unterstützt wird, sollte funktionieren.
+Getestet wird mit Raspberry Pi 5 + Mcuzone M4GUSB (Modul NL668-EU, USB). Jedes Modem, das von ModemManager unterstützt wird, sollte funktionieren. Das NL668 meldet sich als `05c6:90b6` und bekommt vom Kernel keinen Treiber; das Plugin installiert dafür eine udev-Regel (`/etc/udev/rules.d/77-loxguard-modem.rules`) und schaltet das Modem nach dem Start selbst ein.
 
 **Günstige Alternative (noch ungetestet):** Olimex USB-LTE4G-EU (Quectel EG800K-EU, LTE Cat 1 bis, USB-C, Nano-SIM, ca. 12 €). Das Modul meldet sich als `2c7c:6002`; der Linux-Treiber `option` kennt diese ID bereits (ttyUSB0–2, AT auf ttyUSB1), und ModemManager erkennt Quectel-Modems über sein Quectel-Plugin. Es sollte daher ohne Änderungen laufen. Zusätzlich bringt das Modul eine Netzwerkschnittstelle mit (`usb0` bzw. `enx…`, cdc_ether). Läuft die Standardroute darüber, zeigt LoxGuard eine Warnung, weil die Internet-Prüfung dann LTE statt des Hausanschlusses misst. Das Modul zieht kurzzeitig bis 2 A: kurzes, gutes USB-Kabel verwenden.
 
@@ -56,7 +56,7 @@ LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It 
 
 ### Hardware
 
-Tested with Raspberry Pi 5 + Mcuzone M4GUSB (NL668-EU module, USB). Any modem supported by ModemManager should work.
+Tested with Raspberry Pi 5 + Mcuzone M4GUSB (NL668-EU module, USB). Any modem supported by ModemManager should work. The NL668 shows up as `05c6:90b6` and gets no kernel driver; the plugin installs a udev rule for it (`/etc/udev/rules.d/77-loxguard-modem.rules`) and switches the modem on after start.
 
 **Low-cost alternative (not yet tested):** Olimex USB-LTE4G-EU (Quectel EG800K-EU, LTE Cat 1 bis, USB-C, nano SIM, about EUR 12). It shows up as `2c7c:6002`, which the Linux `option` driver already knows (ttyUSB0–2, AT on ttyUSB1), and ModemManager handles Quectel modems with its Quectel plugin, so it should work without changes. The module also exposes a network interface (`usb0`/`enx…`, cdc_ether); if the default route runs over it, LoxGuard shows a warning because the internet check would then measure LTE instead of the home connection. Bursts up to 2 A: use a short, good USB cable.
 

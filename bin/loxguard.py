@@ -92,6 +92,8 @@ DEFAULTS = {
     "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
     "mqtt": {"base_topic": "loxguard"},
     "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": "", "only_own": True},
+    # modem: switch on a "disabled" modem automatically, unlock the SIM with this PIN
+    "modem": {"auto_enable": True, "pin": ""},
 }
 
 
@@ -351,7 +353,9 @@ def undervoltage():
 def mmcli(*args, timeout=60):
     out = subprocess.run(MMCLI + list(args), capture_output=True, text=True, timeout=timeout)
     if out.returncode != 0:
-        raise RuntimeError((out.stderr or out.stdout).strip())
+        # drop sudo noise such as "sudo: unable to resolve host loxberry" (DietPi /etc/hosts)
+        err = "\n".join(l for l in (out.stderr or "").splitlines() if not l.startswith("sudo: unable to resolve"))
+        raise RuntimeError((err or out.stdout).strip())
     return out.stdout
 
 
@@ -370,7 +374,20 @@ def modem_status(idx):
             "operator": m.get("3gpp", {}).get("operator-name"),
             "model": " ".join(x for x in (g.get("manufacturer"), g.get("model")) if x),
             # network interfaces of the modem (e.g. cdc_ether usb0 of Quectel modules)
-            "net_ports": [p.split()[0] for p in g.get("ports", []) or [] if "(net)" in p]}
+            "net_ports": [p.split()[0] for p in g.get("ports", []) or [] if "(net)" in p],
+            "unlock": g.get("unlock-required") or "", "retries": unlock_retries(g.get("unlock-retries")),
+            "sim": g.get("sim") if str(g.get("sim", "")).startswith("/") else "",
+            "failed_reason": g.get("state-failed-reason") or ""}
+
+
+def unlock_retries(items):
+    """["sim-pin (3)", "sim-puk (10)"] -> {"sim-pin": 3, "sim-puk": 10}"""
+    out = {}
+    for it in items or []:
+        m = re.match(r"\s*([\w-]+)\s*\((\d+)\)", str(it))
+        if m:
+            out[m.group(1)] = int(m.group(2))
+    return out
 
 
 def clean_text(text, max_len):
@@ -545,6 +562,9 @@ class LoxGuard:
         self.route_iface = ""
         self.idx = None
         self.modem = {}
+        self.next_enable = 0               # earliest time for the next "mmcli -e"
+        self.bad_pin = None                # PIN that the SIM refused: never try it again
+        self._last_hint = ""
         self.next_check = 0
         self.mqtt = Mqtt(self.cfg["mqtt"]["base_topic"], self.on_mqtt)
 
@@ -931,6 +951,7 @@ class LoxGuard:
             if self.idx is None:
                 self.idx = modem_index()
             self.modem = modem_status(self.idx)
+            self.prepare_modem()
             bad = self.modem["state"] not in ("registered", "connected", "connecting", "enabled")
             actions["modem"] = self.observe("modem", bad, self.t("modem_state", state=self.modem["state"]))
         except Exception as exc:
@@ -969,6 +990,54 @@ class LoxGuard:
         for a in self.cfg["alarms"]:
             if a["id"] in self.custom_value:
                 self.evaluate_custom(a["id"])
+
+    def prepare_modem(self):
+        """Bring a locked or disabled modem up without help: SIM PIN, then enable.
+        A wrong PIN is tried only once, and never when fewer than 2 attempts are left."""
+        m, mc, now = self.modem, self.cfg.get("modem", {}), time.time()
+        state, hint = m.get("state"), ""
+        if state == "locked":
+            pin = re.sub(r"\D", "", str(mc.get("pin") or ""))
+            left = m["retries"].get("sim-pin", 0)
+            if m["unlock"] != "sim-pin":
+                hint = "puk" if m["unlock"] == "sim-puk" else "locked"
+            elif not pin:
+                hint = "pin_missing"
+            elif pin == self.bad_pin:
+                hint = "pin_wrong"
+            elif left < 2 or not m["sim"]:
+                hint = "pin_retries"
+            else:
+                try:
+                    mmcli("-i", m["sim"].rsplit("/", 1)[-1], "--pin=" + pin, timeout=30)
+                    log.info("SIM unlocked with the configured PIN")
+                    history("modem", detail="SIM PIN ok")
+                except Exception as exc:
+                    self.bad_pin = pin
+                    hint = "pin_wrong"
+                    log.error("SIM refused the configured PIN (%s) - not trying it again", exc)
+                    history("modem", detail="SIM PIN rejected")
+                self.next_enable = 0
+        elif state == "disabled" and mc.get("auto_enable", True) and now >= self.next_enable:
+            self.next_enable = now + 120
+            try:
+                mmcli("-m", self.idx, "-e", timeout=90)
+                log.info("modem was disabled - enabled it")
+                history("modem", detail="enabled")
+            except Exception as exc:
+                log.warning("cannot enable the modem: %s", exc)
+        elif state == "failed" and m.get("failed_reason"):
+            hint = "failed"
+        if state in ("locked", "disabled"):
+            try:
+                self.modem = modem_status(self.idx)
+            except Exception:
+                pass
+        if self.modem.get("state") in ("locked", "failed"):
+            self.modem["hint"] = hint
+        if hint and hint != self._last_hint:
+            log.warning("modem: %s %s", hint, self.modem.get("failed_reason", ""))
+        self._last_hint = hint
 
     def publish_status(self):
         p = self.mqtt.publish

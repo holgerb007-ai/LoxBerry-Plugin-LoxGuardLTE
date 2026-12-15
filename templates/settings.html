@@ -59,5 +59,15 @@
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MQTT_BASE']) ?></label>
     <div class="lb-form-field"><input class="lb-input" type="text" name="mqtt_base" value="<?= h($base) ?>"></div></div>
 </div>
+<div class="lb-card">
+  <h2><?= h($L['SET.MODEM_TITLE']) ?></h2>
+  <?php $mc = isset($cfg['modem']) ? $cfg['modem'] : array(); ?>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MODEM_AUTO']) ?></label>
+    <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="modem_auto" value="1" <?= cv($mc, 'auto_enable', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MODEM_AUTO_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MODEM_PIN']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="password" inputmode="numeric" autocomplete="off" maxlength="8" name="modem_pin" value="<?= h(cv($mc, 'pin', '')) ?>"></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MODEM_PIN_HELP']) ?></div>
+</div>
 <button class="lb-btn lb-btn-primary" type="submit"><?= h($L['UI.SAVE']) ?></button>
 </form>

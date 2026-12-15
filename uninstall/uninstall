@@ -1,5 +1,8 @@
 #!/bin/bash
-# Runs as root on uninstall (not on update). Stop the daemon.
+# Runs as root on uninstall (not on update). Stop the daemon, remove the modem udev rule.
 pkill -f "bin/plugins/REPLACELBPPLUGINDIR/loxguard.py" 2>/dev/null
 echo "<OK> LoxGuard daemon stopped"
+rm -f /etc/udev/rules.d/77-loxguard-modem.rules
+udevadm control --reload-rules 2>/dev/null
+echo "<OK> udev rule removed"
 exit 0
