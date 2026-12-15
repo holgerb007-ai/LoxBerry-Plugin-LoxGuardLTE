@@ -59,5 +59,45 @@
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MQTT_BASE']) ?></label>
     <div class="lb-form-field"><input class="lb-input" type="text" name="mqtt_base" value="<?= h($base) ?>"></div></div>
 </div>
+<div class="lb-card">
+  <h2><?= h($L['SET.MODEM_TITLE']) ?></h2>
+  <?php $mc = isset($cfg['modem']) ? $cfg['modem'] : array(); ?>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MODEM_AUTO']) ?></label>
+    <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="modem_auto" value="1" <?= cv($mc, 'auto_enable', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MODEM_AUTO_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MODEM_PIN']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="password" inputmode="numeric" autocomplete="off" maxlength="8" name="modem_pin" value="<?= h(cv($mc, 'pin', '')) ?>"></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MODEM_PIN_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MODEM_SMSC']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" inputmode="tel" name="modem_smsc" value="<?= h(cv($mc, 'smsc', '')) ?>" placeholder="+491760000443"></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MODEM_SMSC_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MODEM_PS']) ?></label>
+    <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="modem_ps" value="1" <?= cv($mc, 'sms_via_ps', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.MODEM_PS_HELP']) ?></div>
+</div>
 <button class="lb-btn lb-btn-primary" type="submit"><?= h($L['UI.SAVE']) ?></button>
 </form>
+
+<div class="lb-card" style="margin-top:1.5em">
+  <h2><?= h($L['IO.TITLE']) ?></h2>
+  <p><?= h($L['IO.HELP']) ?> <b><?= h($L['IO.WARN_LABEL']) ?></b> <?= h($L['IO.WARN']) ?></p>
+  <a class="lb-btn" href="index.php?form=settings&amp;export=1">&#x2B07;&#xFE0E; <?= h($L['IO.EXPORT']) ?></a>
+  <form method="post" action="index.php?form=settings" enctype="multipart/form-data" id="lg-import" style="display:inline">
+    <input type="hidden" name="action" value="import">
+    <input type="file" name="cfgfile" id="lg-import-file" accept=".json,application/json" style="display:none">
+    <button class="lb-btn" type="button" onclick="document.getElementById('lg-import-file').click()">&#x2B06;&#xFE0E; <?= h($L['IO.IMPORT']) ?></button>
+  </form>
+  <div class="lb-form-help hint"><?= h($L['IO.IMPORT_HELP']) ?></div>
+</div>
+<script>
+document.getElementById('lg-import-file').addEventListener('change', function () {
+  var inp = this, form = document.getElementById('lg-import'), sent = false;
+  if (!inp.files.length) return;
+  lgConfirm(<?= json_encode($L['IO.IMPORT_CONFIRM']) ?>.replace('%s', inp.files[0].name), function () {
+    sent = true;
+    form.submit();
+  }, <?= json_encode($L['IO.IMPORT']) ?>);
+  // cancelled: clear the choice so the same file can be picked again
+  document.getElementById('lg-confirm').addEventListener('close', function () { if (!sent) inp.value = ''; }, { once: true });
+});
+</script>

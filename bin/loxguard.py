@@ -92,6 +92,9 @@ DEFAULTS = {
     "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
     "mqtt": {"base_topic": "loxguard"},
     "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": "", "only_own": True},
+    # modem: switch on a "disabled" modem automatically, unlock the SIM with this PIN,
+    # optional SMS centre number (e.g. o2 Germany +491760000443)
+    "modem": {"auto_enable": True, "pin": "", "smsc": "", "sms_via_ps": True},
 }
 
 
@@ -351,7 +354,9 @@ def undervoltage():
 def mmcli(*args, timeout=60):
     out = subprocess.run(MMCLI + list(args), capture_output=True, text=True, timeout=timeout)
     if out.returncode != 0:
-        raise RuntimeError((out.stderr or out.stdout).strip())
+        # drop sudo noise such as "sudo: unable to resolve host loxberry" (DietPi /etc/hosts)
+        err = "\n".join(l for l in (out.stderr or "").splitlines() if not l.startswith("sudo: unable to resolve"))
+        raise RuntimeError((err or out.stdout).strip())
     return out.stdout
 
 
@@ -370,23 +375,45 @@ def modem_status(idx):
             "operator": m.get("3gpp", {}).get("operator-name"),
             "model": " ".join(x for x in (g.get("manufacturer"), g.get("model")) if x),
             # network interfaces of the modem (e.g. cdc_ether usb0 of Quectel modules)
-            "net_ports": [p.split()[0] for p in g.get("ports", []) or [] if "(net)" in p]}
+            "net_ports": [p.split()[0] for p in g.get("ports", []) or [] if "(net)" in p],
+            "unlock": g.get("unlock-required") or "", "retries": unlock_retries(g.get("unlock-retries")),
+            "sim": g.get("sim") if str(g.get("sim", "")).startswith("/") else "",
+            "failed_reason": g.get("state-failed-reason") or ""}
+
+
+def unlock_retries(items):
+    """["sim-pin (3)", "sim-puk (10)"] -> {"sim-pin": 3, "sim-puk": 10}"""
+    out = {}
+    for it in items or []:
+        m = re.match(r"\s*([\w-]+)\s*\((\d+)\)", str(it))
+        if m:
+            out[m.group(1)] = int(m.group(2))
+    return out
 
 
 def clean_text(text, max_len):
     return re.sub(r"[\'\"\\]", " ", str(text)).replace("\r", " ").strip()[:max_len]
 
 
-def send_sms(idx, number, text):
+def send_sms(idx, number, text, smsc=""):
     if not re.fullmatch(r"\+?[0-9]{3,20}", number):
         raise ValueError(f"invalid number {number!r}")
-    out = mmcli("-m", idx, f"--messaging-create-sms=text='{text}',number='{number}'")
+    props = f"text='{text}',number='{number}'"
+    if re.fullmatch(r"\+?[0-9]{3,20}", smsc or ""):
+        props += f",smsc='{smsc}'"   # SMS centre of the provider, if the SIM has none or a wrong one
+    out = mmcli("-m", idx, "--messaging-create-sms=" + props)
     match = re.search(r"/SMS/(\d+)", out)
     if not match:
         raise RuntimeError("SMS konnte nicht angelegt werden: " + out.strip())
     sms = match.group(1)
     try:
         mmcli("-s", sms, "--send", timeout=90)
+    except RuntimeError as exc:
+        # +CMS ERROR 350 (Qualcomm catch-all): the network refused the SMS
+        if re.search(r"error: 350\b", str(exc)):
+            raise RuntimeError(f"{exc} - network refused the SMS: check setting SMS over LTE (AT+CGSMS=3), SIM credit "
+                               "and the SMS centre number (settings, LTE modem)") from None
+        raise
     finally:
         try:
             mmcli("-m", idx, f"--messaging-delete-sms={sms}")
@@ -545,6 +572,11 @@ class LoxGuard:
         self.route_iface = ""
         self.idx = None
         self.modem = {}
+        self.next_enable = 0               # earliest time for the next "mmcli -e"
+        self.bad_pin = None                # PIN that the SIM refused: never try it again
+        self._last_hint = ""
+        self.cgsms_checked = (None, 0)     # (modem index, time) of the last AT+CGSMS check
+        self.started = time.monotonic()
         self.next_check = 0
         self.mqtt = Mqtt(self.cfg["mqtt"]["base_topic"], self.on_mqtt)
 
@@ -672,7 +704,7 @@ class LoxGuard:
             try:
                 if self.idx is None:
                     self.idx = modem_index()
-                send_sms(self.idx, r["number"], text)
+                send_sms(self.idx, r["number"], text, self.cfg.get("modem", {}).get("smsc", ""))
                 ok = True
                 break
             except Exception as exc:
@@ -931,12 +963,21 @@ class LoxGuard:
             if self.idx is None:
                 self.idx = modem_index()
             self.modem = modem_status(self.idx)
+            self.prepare_modem()
             bad = self.modem["state"] not in ("registered", "connected", "connecting", "enabled")
+            # right after boot / ModemManager start the modem is still being probed,
+            # enabled and registered: show "starting" instead of a suspected fault
+            if bad and self.modem["state"] not in ("failed", "locked") and self.modem_starting():
+                self.modem["starting"] = True
+                bad = False
             actions["modem"] = self.observe("modem", bad, self.t("modem_state", state=self.modem["state"]))
         except Exception as exc:
             self.modem = {"state": "error", "error": str(exc)}
             self.idx = None
-            actions["modem"] = self.observe("modem", True, str(exc))
+            starting = self.modem_starting()
+            if starting:
+                self.modem["starting"] = True
+            actions["modem"] = self.observe("modem", not starting, str(exc))
 
         # Some modems (e.g. Quectel EG800K with cdc_ether) bring their own network interface.
         # If the default route runs over it, the internet check measures LTE instead of the
@@ -969,6 +1010,91 @@ class LoxGuard:
         for a in self.cfg["alarms"]:
             if a["id"] in self.custom_value:
                 self.evaluate_custom(a["id"])
+
+    def prepare_modem(self):
+        """Bring a locked or disabled modem up without help: SIM PIN, then enable.
+        A wrong PIN is tried only once, and never when fewer than 2 attempts are left."""
+        m, mc, now = self.modem, self.cfg.get("modem", {}), time.time()
+        state, hint = m.get("state"), ""
+        if state == "locked":
+            pin = re.sub(r"\D", "", str(mc.get("pin") or ""))
+            left = m["retries"].get("sim-pin", 0)
+            if m["unlock"] != "sim-pin":
+                hint = "puk" if m["unlock"] == "sim-puk" else "locked"
+            elif not pin:
+                hint = "pin_missing"
+            elif pin == self.bad_pin:
+                hint = "pin_wrong"
+            elif left < 2 or not m["sim"]:
+                hint = "pin_retries"
+            else:
+                try:
+                    mmcli("-i", m["sim"].rsplit("/", 1)[-1], "--pin=" + pin, timeout=30)
+                    log.info("SIM unlocked with the configured PIN")
+                    history("modem", detail="SIM PIN ok")
+                except Exception as exc:
+                    self.bad_pin = pin
+                    hint = "pin_wrong"
+                    log.error("SIM refused the configured PIN (%s) - not trying it again", exc)
+                    history("modem", detail="SIM PIN rejected")
+                self.next_enable = 0
+        elif state == "disabled" and mc.get("auto_enable", True) and now >= self.next_enable:
+            self.next_enable = now + 120
+            try:
+                mmcli("-m", self.idx, "-e", timeout=90)
+                log.info("modem was disabled - enabled it")
+                history("modem", detail="enabled")
+            except Exception as exc:
+                log.warning("cannot enable the modem: %s", exc)
+        elif state == "failed" and m.get("failed_reason"):
+            hint = "failed"
+        elif state in ("enabled", "searching", "registered", "connecting", "connected") and mc.get("sms_via_ps", True):
+            self.ensure_sms_domain()
+        if state in ("locked", "disabled"):
+            try:
+                self.modem = modem_status(self.idx)
+            except Exception:
+                pass
+        if self.modem.get("state") in ("locked", "failed"):
+            self.modem["hint"] = hint
+        if hint and hint != self._last_hint:
+            log.warning("modem: %s %s", hint, self.modem.get("failed_reason", ""))
+        self._last_hint = hint
+
+    def modem_starting(self, grace=180):
+        """True within `grace` seconds after the daemon (i.e. boot) or ModemManager started."""
+        ref = self.started
+        try:
+            out = subprocess.run(["systemctl", "show", "ModemManager", "-p", "ActiveEnterTimestampMonotonic", "--value"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+            ref = max(ref, int(out) / 1e6) if out.isdigit() and int(out) > 0 else ref
+        except Exception:
+            pass
+        return time.monotonic() - ref < grace
+
+    def ensure_sms_domain(self):
+        """Allow SMS over the packet domain too (AT+CGSMS=3, circuit switched preferred).
+        Some modems (Fibocom NL668) default to 1 = circuit switched only and then get
+        "+CMS ERROR 350" on LTE. Checked for every new modem object and hourly, because the
+        setting is lost when the modem restarts. Needs ModemManager --debug (set by the plugin)."""
+        idx, last = self.cgsms_checked
+        if idx == self.idx and time.time() - last < 3600:
+            return
+        new_modem = idx != self.idx
+        self.cgsms_checked = (self.idx, time.time())
+        if new_modem:
+            try:  # --debug would otherwise fill the journal; mmcli -G DEBUG turns it back on
+                mmcli("-G", "WARN", timeout=15)
+            except Exception:
+                pass
+        try:
+            cur = mmcli("-m", self.idx, "--command=AT+CGSMS?", timeout=15)
+            if re.search(r"\+CGSMS:\s*3\b", cur):
+                return
+            mmcli("-m", self.idx, "--command=AT+CGSMS=3", timeout=15)
+            log.info("SMS domain set to AT+CGSMS=3 (was %s)", cur.strip().replace("\n", " "))
+        except Exception as exc:
+            log.warning("cannot set AT+CGSMS=3 (ModemManager without --debug?): %s", exc)
 
     def publish_status(self):
         p = self.mqtt.publish

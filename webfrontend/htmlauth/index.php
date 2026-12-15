@@ -61,6 +61,49 @@ function alarm_from_post($i, $prios) {
 }
 
 $cfg = load_cfg($cfgfile);
+$notice_err = false;
+
+// ------------------------------------------------------------------ config export / import
+// Export: the saved pluginconfig.json in a small wrapper, as a JSON download (before any output)
+if (isset($_GET['export'])) {
+	$out = array('plugin' => 'loxguardlte', 'version' => $version, 'exported' => date('c'), 'config' => $cfg);
+	header('Content-Type: application/json; charset=utf-8');
+	header('Content-Disposition: attachment; filename="loxguardlte-config-' . date('Ymd-His') . '.json"');
+	header('Cache-Control: no-store');
+	echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+	exit;
+}
+// Import: returns the config to save, or an error key from [IO]
+$CFG_OBJECTS = array('checks', 'builtin', 'messages', 'limits', 'ack', 'mqtt', 'modem');
+$CFG_LISTS = array('alarms', 'recipients', 'groups');
+function is_list_arr($a) { return is_array($a) && ($a === array() || array_keys($a) === range(0, count($a) - 1)); }
+function import_cfg($raw, &$err) {
+	global $CFG_OBJECTS, $CFG_LISTS, $LANGS;
+	$j = json_decode($raw, true);
+	if (!is_array($j) || is_list_arr($j)) { $err = 'IO.ERR_JSON'; return null; }
+	if (isset($j['plugin'])) {
+		if ($j['plugin'] !== 'loxguardlte' || !isset($j['config']) || !is_array($j['config'])) { $err = 'IO.ERR_PLUGIN'; return null; }
+		$j = $j['config'];
+	}
+	$out = array();
+	foreach ($CFG_OBJECTS as $k) {
+		if (!array_key_exists($k, $j)) continue;
+		if (!is_array($j[$k]) || ($j[$k] !== array() && is_list_arr($j[$k]))) { $err = 'IO.ERR_CONTENT'; return null; }
+		$out[$k] = $j[$k] === array() ? new stdClass() : $j[$k];
+	}
+	foreach ($CFG_LISTS as $k) {
+		if (!array_key_exists($k, $j)) continue;
+		if (!is_list_arr($j[$k])) { $err = 'IO.ERR_CONTENT'; return null; }
+		foreach ($j[$k] as $e) {
+			// groups may be plain names (older configs), everything else must be objects
+			if (!(is_array($e) && !is_list_arr($e)) && !($k === 'groups' && is_string($e))) { $err = 'IO.ERR_CONTENT'; return null; }
+		}
+		$out[$k] = $j[$k];
+	}
+	if (isset($j['language'])) $out['language'] = in_array($j['language'], $LANGS, true) ? $j['language'] : 'auto';
+	if (!$out) { $err = 'IO.ERR_CONTENT'; return null; }
+	return $out;
+}
 
 // SMS texts (shared with the daemon): language from the settings, "auto" = LoxBerry language
 $bindir = isset($lbpbindir) ? $lbpbindir : (defined('LBPBINDIR') ? LBPBINDIR : '/opt/loxberry/bin/plugins/loxguardlte');
@@ -105,6 +148,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$cfg['ack']['only_own'] = post('ack_only_own') === '1';
 		$cfg['ack']['hint'] = post('ack_hint');
 		$cfg['language'] = in_array(post('language'), $LANGS) ? post('language') : 'auto';
+		$cfg['modem']['auto_enable'] = post('modem_auto') === '1';
+		$cfg['modem']['sms_via_ps'] = post('modem_ps') === '1';
+		$cfg['modem']['pin'] = substr(preg_replace('/\D/', '', post('modem_pin')), 0, 8);
+		$smsc = preg_replace('/[^0-9+]/', '', post('modem_smsc'));
+		$cfg['modem']['smsc'] = preg_match('/^\+?[0-9]{3,20}$/', $smsc) ? $smsc : '';
 		$topic = trim(preg_replace('/[^A-Za-z0-9_\/-]/', '', post('mqtt_base', 'loxguard')), '/');
 		$cfg['mqtt']['base_topic'] = $topic !== '' ? $topic : 'loxguard';
 		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
@@ -153,6 +201,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$cfg['alarms'] = $own;
 		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
 		$form = 'alarms';
+	} elseif ($action === 'import') {
+		$f = isset($_FILES['cfgfile']) ? $_FILES['cfgfile'] : null;
+		$err = '';
+		if (!$f || $f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) $err = 'IO.ERR_UPLOAD';
+		elseif ($f['size'] > 1048576) $err = 'IO.ERR_SIZE';
+		else $new = import_cfg(file_get_contents($f['tmp_name']), $err);
+		if ($err === '') {
+			// keep the previous config next to it, in case the wrong file was imported
+			if (is_file($cfgfile)) @copy($cfgfile, "$cfgfile.bak");
+			if (save_cfg($cfgfile, $new)) { $cfg = load_cfg($cfgfile); $notice = $L['IO.IMPORTED']; }
+			else $err = 'UI.SAVE_ERROR';
+		}
+		if ($err !== '') { $notice = $L[$err]; $notice_err = true; }
+		$form = 'settings';
 	} elseif ($action === 'testsms') {
 		if (post('test_text') !== '')
 			$notice = drop_job($outbox, array('reason' => 'test', 'text' => post('test_text'), 'to' => post('test_to') !== '' ? array(post('test_to')) : null)) ? $L['UI.TEST_QUEUED'] : $L['UI.SAVE_ERROR'];
@@ -184,7 +246,7 @@ foreach ($tabs as $k => $label) {
 
 LBWeb::lbheader("LoxGuard LTE V$version", "https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE", "", true);
 echo '<div class="lb-content">';
-if ($notice) echo '<div class="lb-card" style="background:#e5f4e4;padding:0.6em 1em;margin-bottom:1em">' . h($notice) . '</div>';
+if ($notice) echo '<div class="lb-card" style="background:' . ($notice_err ? '#fbe3e3' : '#e5f4e4') . ';padding:0.6em 1em;margin-bottom:1em">' . h($notice) . '</div>';
 if ($form === 'logs') {
 	echo LBWeb::loglist_html();
 } else {
@@ -201,8 +263,11 @@ if ($form === 'logs') {
   </div>
 </dialog>
 <script>
-function lgConfirm(text, onYes) {
+function lgConfirm(text, onYes, yesLabel) {
   var d = document.getElementById('lg-confirm');
+  var y = document.getElementById('lg-confirm-yes');
+  if (!y.dataset.label) y.dataset.label = y.textContent;
+  y.textContent = yesLabel || y.dataset.label;
   document.getElementById('lg-confirm-text').textContent = text;
   document.getElementById('lg-confirm-yes').onclick = function () { d.close(); onYes(); };
   d.showModal();

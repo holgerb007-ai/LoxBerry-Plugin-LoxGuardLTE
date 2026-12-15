@@ -1,0 +1,8 @@
+# LoxGuard LTE: USB modems that need help before ModemManager can use them.
+# Installed by the plugin to /etc/udev/rules.d/ (removed on uninstall).
+
+# Fibocom NL668-EU (e.g. Mcuzone M4GUSB) shows up as 05c6:90b6 "Qualcomm Android" and
+# gets no driver: bind the option serial driver (gives ttyUSB0-2) ...
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="05c6", ATTR{idProduct}=="90b6", RUN+="/usr/sbin/modprobe option", RUN+="/bin/sh -c 'echo 05c6 90b6 > /sys/bus/usb-serial/drivers/option1/new_id 2>/dev/null; true'"
+# ... and let ModemManager probe its ports (generic plugin, AT on ttyUSB0)
+ACTION!="remove", SUBSYSTEMS=="usb", ATTRS{idVendor}=="05c6", ATTRS{idProduct}=="90b6", ENV{ID_MM_DEVICE_PROCESS}="1"

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0-beta.11
+- Nach Neustart (System, Plugin oder ModemManager): 3 Minuten Anlaufzeit für das Modem; Statusseite zeigt „Modem startet noch“ statt Verdacht „kein Modem gefunden“ (Zustände failed/locked werden weiter sofort gemeldet)
+
+## 0.4.0-beta.10
+- Fix SMS über LTE (Fibocom NL668, „error 350“): LoxGuard setzt im Modem `AT+CGSMS=3` (SMS auch über das Datennetz), bei jedem neuen Modem-Objekt und stündlich geprüft; abschaltbar unter Einstellungen → LTE-Modem
+- ModemManager läuft dafür mit `--debug` (erlaubt AT-Befehle über mmcli), Log-Level bleibt WARN; Uninstall nimmt das zurück
+
+## 0.4.0-beta.9
+- Einstellungen → Im- und Export: gespeicherte Konfiguration (Alarme, Empfänger, Gruppen, Einstellungen inkl. LTE-Modem) als JSON-Datei exportieren und wieder importieren
+- Import prüft die Datei, ersetzt alle Einstellungen und sichert die vorherige Konfiguration als `pluginconfig.json.bak`
+- Hinweis: die Exportdatei enthält SIM-PIN und Telefonnummern im Klartext
+
+## 0.4.0-beta.8
+- SMS-Zentrale (SMSC) einstellbar unter Einstellungen → LTE-Modem, für SIM-Karten ohne oder mit falscher SMSC-Nummer
+- SMS-Fehler „error 350“ (Netz lehnt SMS ab) mit Hinweis auf Guthaben/SMS-Option und SMSC in Log und Historie
+
+## 0.4.0-beta.7
+- Fibocom NL668-EU (Mcuzone M4GUSB, USB `05c6:90b6`): udev-Regel bindet den Treiber `option` (ttyUSB0–2) und gibt das Modem für ModemManager frei, auch nach Neustart; bei der Installation wird ein eingestecktes Modem sofort eingebunden
+- Modem im Zustand „disabled“ wird automatisch eingeschaltet (abschaltbar unter Einstellungen → LTE-Modem)
+- SIM-PIN einstellbar: falsche PIN wird nur einmal versucht, nie bei weniger als 2 Restversuchen; Hinweis auf der Statusseite bei fehlender/falscher PIN oder PUK
+- DietPi: fehlt der Hostname in /etc/hosts („sudo: unable to resolve host“), trägt die Installation ihn ein; die Meldung erscheint nicht mehr in Modem-Fehlern
+
 ## 0.4.0-beta.6
 - Statusseite: Zeile „Internet-Route“ immer sichtbar (z. B. eth0 / LAN grün, rote Warnung bei Route über das Modem)
 
