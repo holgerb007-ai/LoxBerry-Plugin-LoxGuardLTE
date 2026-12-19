@@ -66,7 +66,14 @@
     <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="modem_auto" value="1" <?= cv($mc, 'auto_enable', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
   <div class="lb-form-help hint"><?= h($L['SET.MODEM_AUTO_HELP']) ?></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MODEM_PIN']) ?></label>
-    <div class="lb-form-field"><input class="lb-input" type="password" inputmode="numeric" autocomplete="off" maxlength="8" name="modem_pin" value="<?= h(cv($mc, 'pin', '')) ?>"></div></div>
+    <?php $pinstate = pin_state($pinfile); ?>
+    <div class="lb-form-field">
+      <div><b><?= h($L['SET.MODEM_PIN_STATE_' . strtoupper($pinstate)]) ?></b></div>
+      <input class="lb-input" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" name="modem_pin" value="" placeholder="<?= h($pinstate === 'none' ? $L['SET.MODEM_PIN_PH_NEW'] : $L['SET.MODEM_PIN_PH_CHANGE']) ?>">
+<?php if ($pinstate !== 'none'): ?>
+      <label><input type="checkbox" name="modem_pin_delete" value="1"> <?= h($L['SET.MODEM_PIN_DELETE']) ?></label>
+<?php endif; ?>
+    </div></div>
   <div class="lb-form-help hint"><?= h($L['SET.MODEM_PIN_HELP']) ?></div>
   <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.MODEM_SMSC']) ?></label>
     <div class="lb-form-field"><input class="lb-input" type="text" inputmode="tel" name="modem_smsc" value="<?= h(cv($mc, 'smsc', '')) ?>" placeholder="+491760000443"></div></div>

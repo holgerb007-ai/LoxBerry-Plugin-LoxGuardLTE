@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LoxGuard LTE daemon (v0.4.0-beta.6).
+"""LoxGuard LTE daemon (v0.4.0).
 
 Alarm system for LoxBerry: every SMS is the result of a confirmed state change
 of a defined alarm (normal -> suspect -> alarm -> clear). Manual SMS from
@@ -18,7 +18,10 @@ SMS go out one by one through ModemManager (mmcli). The queue is ordered by
 alarm priority, then recipient number, so a more important alarm overtakes
 a running lower-priority send-out.
 """
+import base64
+import hashlib
 import heapq
+import hmac
 import itertools
 import json
 import logging
@@ -40,6 +43,7 @@ OUTBOX = os.path.join(DATA_DIR, "outbox")
 STATUS_FILE = os.path.join(DATA_DIR, "status.json")
 HISTORY_FILE = os.path.join(DATA_DIR, "history.jsonl")
 LOG_DIR = os.environ.get("LOXGUARD_LOG", os.path.join(LBHOMEDIR, "log/plugins", PLUGIN))
+PIN_FILE = os.path.join(os.path.dirname(CONFIG_FILE), "sim_pin.enc")
 MMCLI = os.environ.get("LOXGUARD_MMCLI", "sudo /usr/bin/mmcli").split()
 
 log = logging.getLogger("loxguard")
@@ -92,9 +96,9 @@ DEFAULTS = {
     "limits": {"max_events_per_hour": 20, "max_length": 300, "dedupe_seconds": 300, "combine_seconds": 60},
     "mqtt": {"base_topic": "loxguard"},
     "ack": {"enabled": True, "keywords": ["OK", "QUITT"], "notify_others": True, "hint": "", "only_own": True},
-    # modem: switch on a "disabled" modem automatically, unlock the SIM with this PIN,
-    # optional SMS centre number (e.g. o2 Germany +491760000443)
-    "modem": {"auto_enable": True, "pin": "", "smsc": "", "sms_via_ps": True},
+    # modem: switch on a "disabled" modem automatically, optional SMS centre number
+    # (e.g. o2 Germany +491760000443). The SIM PIN is not kept here but in sim_pin.enc.
+    "modem": {"auto_enable": True, "smsc": "", "sms_via_ps": True},
 }
 
 
@@ -172,8 +176,101 @@ def apply_loglevel():
 def merge(defaults, cfg):
     out = dict(defaults)
     for k, v in (cfg or {}).items():
-        out[k] = merge(defaults[k], v) if isinstance(v, dict) and isinstance(defaults.get(k), dict) else v
+        if isinstance(defaults.get(k), dict):
+            # a section with the wrong type (e.g. [] from a hand-edited file) keeps its defaults
+            out[k] = merge(defaults[k], v) if isinstance(v, dict) else defaults[k]
+        else:
+            out[k] = v
     return out
+
+
+# ==========================================================================
+# SIM PIN store (sim_pin.enc, same format as in index.php)
+# ==========================================================================
+# The PIN is encrypted with a key derived from this device's machine-id, file mode 600.
+# This keeps it out of pluginconfig.json, exports and copies of the config folder; the
+# file alone is useless on another device. It does not protect against someone who has
+# full access to this LoxBerry: the key has to be on the device for the daemon to use the PIN.
+def _pin_key():
+    mid = ""
+    for f in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        try:
+            with open(f, encoding="ascii") as fh:
+                mid = fh.read().strip()
+            if mid:
+                break
+        except OSError:
+            pass
+    return hashlib.sha256(("loxguardlte-sim-pin|" + mid).encode()).digest()
+
+
+def pin_encrypt(pin):
+    key, nonce = _pin_key(), os.urandom(16)
+    ks = hmac.new(key, nonce + b"enc", hashlib.sha256).digest()
+    ct = bytes(a ^ b for a, b in zip(pin.encode(), ks))
+    tag = hmac.new(key, nonce + ct, hashlib.sha256).digest()[:16]
+    return "v1:" + base64.b64encode(nonce + tag + ct).decode()
+
+
+def pin_decrypt(blob):
+    """PIN, or None if the blob is broken or was made on another device."""
+    try:
+        raw = base64.b64decode(blob.strip()[3:], validate=True) if blob.strip().startswith("v1:") else b""
+    except ValueError:
+        return None
+    nonce, tag, ct = raw[:16], raw[16:32], raw[32:]
+    if len(nonce) < 16 or len(tag) < 16 or not 1 <= len(ct) <= 32:
+        return None
+    key = _pin_key()
+    if not hmac.compare_digest(tag, hmac.new(key, nonce + ct, hashlib.sha256).digest()[:16]):
+        return None
+    ks = hmac.new(key, nonce + b"enc", hashlib.sha256).digest()
+    return bytes(a ^ b for a, b in zip(ct, ks)).decode("ascii", "replace")
+
+
+def read_pin():
+    """("1234", "") if a PIN is stored, ("", "") if none, ("", "pin_unreadable") if it can't be read."""
+    try:
+        with open(PIN_FILE, encoding="ascii") as fh:
+            blob = fh.read()
+    except FileNotFoundError:
+        return "", ""
+    except OSError as exc:
+        log.warning("cannot read %s: %s", PIN_FILE, exc)
+        return "", "pin_unreadable"
+    pin = pin_decrypt(blob)
+    if pin is None or not re.fullmatch(r"\d{4,8}", pin):
+        return "", "pin_unreadable"
+    return pin, ""
+
+
+def write_pin(pin):
+    tmp = PIN_FILE + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as fh:
+        fh.write(pin_encrypt(pin) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, PIN_FILE)
+
+
+def migrate_pin(raw):
+    """Up to 0.4.0-beta.11 the PIN was stored in plain text in pluginconfig.json:
+    move it to sim_pin.enc and remove it from the config (and its import backup)."""
+    pin = re.sub(r"\D", "", str((raw.get("modem") or {}).get("pin") or ""))[:8]
+    if pin and not os.path.exists(PIN_FILE):
+        write_pin(pin)
+    raw["modem"].pop("pin", None)
+    atomic_write_json(CONFIG_FILE, raw)
+    bak = CONFIG_FILE + ".bak"
+    try:
+        with open(bak, encoding="utf-8") as fh:
+            old = json.load(fh)
+        if isinstance(old.get("modem"), dict) and "pin" in old["modem"]:
+            old["modem"].pop("pin")
+            atomic_write_json(bak, old)
+    except (OSError, ValueError, AttributeError):
+        pass
+    log.info("SIM PIN moved from pluginconfig.json to %s", os.path.basename(PIN_FILE))
 
 
 def load_config():
@@ -183,6 +280,11 @@ def load_config():
     except Exception as exc:
         log.error("cannot read config %s: %s", CONFIG_FILE, exc)
         raw = {}
+    if isinstance(raw, dict) and isinstance(raw.get("modem"), dict) and "pin" in raw["modem"]:
+        try:
+            migrate_pin(raw)
+        except Exception as exc:
+            log.error("cannot move the SIM PIN out of the config: %s", exc)
     cfg = merge(DEFAULTS, raw)
     cfg["builtin"] = {k: merge(v, (raw.get("builtin") or {}).get(k)) for k, v in BUILTIN.items()}
     cfg["alarms"] = [merge(CUSTOM_DEFAULTS, a) for a in raw.get("alarms", []) if a.get("id")]
@@ -1017,12 +1119,12 @@ class LoxGuard:
         m, mc, now = self.modem, self.cfg.get("modem", {}), time.time()
         state, hint = m.get("state"), ""
         if state == "locked":
-            pin = re.sub(r"\D", "", str(mc.get("pin") or ""))
+            pin, pin_err = read_pin()
             left = m["retries"].get("sim-pin", 0)
             if m["unlock"] != "sim-pin":
                 hint = "puk" if m["unlock"] == "sim-puk" else "locked"
             elif not pin:
-                hint = "pin_missing"
+                hint = pin_err or "pin_missing"
             elif pin == self.bad_pin:
                 hint = "pin_wrong"
             elif left < 2 or not m["sim"]:
@@ -1146,18 +1248,35 @@ class LoxGuard:
         os.makedirs(OUTBOX, exist_ok=True)
         log.info("LoxGuard started")
         history("start")
+        errors = 0
         while True:
-            self.reload_if_changed()
-            self.read_outbox()
-            if time.time() >= self.next_check:
-                self.run_checks()
-                self.check_incoming()
-                self.publish_status()
-                c = self.cfg["checks"]
-                suspect = any(a.state == SUSPECT for a in self.alarms.values())
-                self.next_check = time.time() + float(c["suspect_interval_seconds"] if suspect else c["interval_seconds"])
-            self.send_next()
+            try:
+                self.loop_once()
+                errors = 0
+            except Exception:
+                # one bad step (e.g. an odd config value) must not stop the alarming:
+                # log it, wait a little and carry on; loxguard-run.sh restarts us if we ever exit
+                errors += 1
+                log.exception("error in main loop (%d in a row)", errors)
+                if errors == 1:
+                    history("error", detail="main loop error, see log")
+                self.next_check = time.time() + min(60, 5 * errors)
+                time.sleep(min(30, errors))
             time.sleep(0.5)
+
+    def loop_once(self):
+        self.reload_if_changed()
+        self.read_outbox()
+        if time.time() >= self.next_check:
+            # set first, so a failing check does not run again right away
+            self.next_check = time.time() + 30
+            self.run_checks()
+            self.check_incoming()
+            self.publish_status()
+            c = self.cfg["checks"]
+            suspect = any(a.state == SUSPECT for a in self.alarms.values())
+            self.next_check = time.time() + float(c["suspect_interval_seconds"] if suspect else c["interval_seconds"])
+        self.send_next()
 
 
 def main():

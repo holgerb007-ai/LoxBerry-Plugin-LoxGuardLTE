@@ -2,7 +2,8 @@
 # Started by LoxBerry as root at boot. Runs the LoxGuard daemon as user loxberry.
 PLUGINNAME=REPLACELBPPLUGINDIR
 . /etc/environment
-pkill -f "bin/plugins/$PLUGINNAME/loxguard.py" 2>/dev/null
+pkill -f "bin/plugins/$PLUGINNAME/loxguard" 2>/dev/null   # loxguard-run.sh and loxguard.py
+sleep 1
 LOGDIR="$LBHOMEDIR/log/plugins/$PLUGINNAME"
 mkdir -p "$LOGDIR" && chown loxberry:loxberry "$LOGDIR"
 
@@ -18,5 +19,7 @@ fi
 [ -z "$LOGFILE" ] && LOGFILE="$LOGDIR/loxguard.log"
 touch "$LOGFILE" && chown loxberry:loxberry "$LOGFILE"
 
-su loxberry -s /bin/bash -c "LOXGUARD_LOGFILE='$LOGFILE' LOXGUARD_LOGLEVEL='$LOGLEVEL' nohup python3 $LBHOMEDIR/bin/plugins/$PLUGINNAME/loxguard.py >/dev/null 2>&1 &"
+# loxguard-run.sh restarts loxguard.py if it ever ends unexpectedly
+chmod 755 "$LBHOMEDIR/bin/plugins/$PLUGINNAME/loxguard-run.sh" 2>/dev/null
+su loxberry -s /bin/bash -c "LOXGUARD_LOGFILE='$LOGFILE' LOXGUARD_LOGLEVEL='$LOGLEVEL' nohup $LBHOMEDIR/bin/plugins/$PLUGINNAME/loxguard-run.sh >/dev/null 2>&1 &"
 exit 0

@@ -60,12 +60,69 @@ function alarm_from_post($i, $prios) {
 	);
 }
 
+// ------------------------------------------------------------------ SIM PIN store
+// The PIN lives in sim_pin.enc (mode 600), encrypted with a key derived from this device's
+// machine-id; same format as in loxguard.py. It is never shown in the web UI and never exported.
+// This keeps it out of the config, exports and copies of the config folder; it cannot protect
+// against someone with full access to this LoxBerry (the daemon needs the key on the device).
+$pinfile = "$lbpconfigdir/sim_pin.enc";
+function pin_key() {
+	$mid = '';
+	foreach (array('/etc/machine-id', '/var/lib/dbus/machine-id') as $f) {
+		$mid = trim((string)@file_get_contents($f));
+		if ($mid !== '') break;
+	}
+	return hash('sha256', "loxguardlte-sim-pin|$mid", true);
+}
+function pin_write($file, $pin) {
+	$key = pin_key();
+	$nonce = random_bytes(16);
+	$ks = hash_hmac('sha256', $nonce . 'enc', $key, true);
+	$ct = substr($pin, 0, 32) ^ substr($ks, 0, strlen($pin));
+	$tag = substr(hash_hmac('sha256', $nonce . $ct, $key, true), 0, 16);
+	$tmp = "$file.tmp";
+	$old = umask(0077);
+	$ok = file_put_contents($tmp, 'v1:' . base64_encode($nonce . $tag . $ct) . "\n") !== false;
+	umask($old);
+	if ($ok) @chmod($tmp, 0600);
+	return $ok && rename($tmp, $file);
+}
+// state of the stored PIN: 'none', 'set' or 'unreadable' (e.g. config restored on another device)
+function pin_state($file) {
+	if (!is_file($file)) return 'none';
+	$blob = trim((string)@file_get_contents($file));
+	$raw = strpos($blob, 'v1:') === 0 ? base64_decode(substr($blob, 3), true) : false;
+	if ($raw === false || strlen($raw) < 33) return 'unreadable';
+	$key = pin_key();
+	$nonce = substr($raw, 0, 16); $tag = substr($raw, 16, 16); $ct = substr($raw, 32);
+	if (!hash_equals(substr(hash_hmac('sha256', $nonce . $ct, $key, true), 0, 16), $tag)) return 'unreadable';
+	$pin = $ct ^ substr(hash_hmac('sha256', $nonce . 'enc', $key, true), 0, strlen($ct));
+	return preg_match('/^\d{4,8}$/', $pin) ? 'set' : 'unreadable';
+}
+function clean_pin($v) { return substr(preg_replace('/\D/', '', (string)$v), 0, 8); }
+// up to 0.4.0-beta.11 the PIN was kept in plain text in pluginconfig.json (and old exports)
+function migrate_pin(&$cfg, $cfgfile, $pinfile) {
+	if (!isset($cfg['modem']) || !is_array($cfg['modem']) || !array_key_exists('pin', $cfg['modem'])) return;
+	$pin = clean_pin($cfg['modem']['pin']);
+	if ($pin !== '' && !is_file($pinfile)) pin_write($pinfile, $pin);
+	unset($cfg['modem']['pin']);
+	save_cfg($cfgfile, $cfg);
+	$bak = load_cfg("$cfgfile.bak");
+	if (isset($bak['modem']) && is_array($bak['modem']) && array_key_exists('pin', $bak['modem'])) {
+		unset($bak['modem']['pin']);
+		save_cfg("$cfgfile.bak", $bak);
+	}
+}
+
 $cfg = load_cfg($cfgfile);
+migrate_pin($cfg, $cfgfile, $pinfile);
 $notice_err = false;
 
 // ------------------------------------------------------------------ config export / import
 // Export: the saved pluginconfig.json in a small wrapper, as a JSON download (before any output)
 if (isset($_GET['export'])) {
+	// the SIM PIN is never exported (it is not in $cfg; make sure anyway)
+	if (isset($cfg['modem']) && is_array($cfg['modem'])) unset($cfg['modem']['pin']);
 	$out = array('plugin' => 'loxguardlte', 'version' => $version, 'exported' => date('c'), 'config' => $cfg);
 	header('Content-Type: application/json; charset=utf-8');
 	header('Content-Disposition: attachment; filename="loxguardlte-config-' . date('Ymd-His') . '.json"');
@@ -150,12 +207,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		$cfg['language'] = in_array(post('language'), $LANGS) ? post('language') : 'auto';
 		$cfg['modem']['auto_enable'] = post('modem_auto') === '1';
 		$cfg['modem']['sms_via_ps'] = post('modem_ps') === '1';
-		$cfg['modem']['pin'] = substr(preg_replace('/\D/', '', post('modem_pin')), 0, 8);
+		// PIN: a new value replaces the stored one, the delete box removes it, empty keeps it
+		$newpin = clean_pin(post('modem_pin'));
+		$pin_ok = true;
+		if ($newpin !== '') $pin_ok = pin_write($pinfile, $newpin);
+		elseif (post('modem_pin_delete') === '1' && is_file($pinfile)) $pin_ok = @unlink($pinfile);
+		unset($cfg['modem']['pin']);
 		$smsc = preg_replace('/[^0-9+]/', '', post('modem_smsc'));
 		$cfg['modem']['smsc'] = preg_match('/^\+?[0-9]{3,20}$/', $smsc) ? $smsc : '';
 		$topic = trim(preg_replace('/[^A-Za-z0-9_\/-]/', '', post('mqtt_base', 'loxguard')), '/');
 		$cfg['mqtt']['base_topic'] = $topic !== '' ? $topic : 'loxguard';
-		$notice = save_cfg($cfgfile, $cfg) ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
+		$notice = save_cfg($cfgfile, $cfg) && $pin_ok ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
 		$form = 'settings';
 	} elseif ($action === 'recipients') {
 		$out = array();
@@ -208,6 +270,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		elseif ($f['size'] > 1048576) $err = 'IO.ERR_SIZE';
 		else $new = import_cfg(file_get_contents($f['tmp_name']), $err);
 		if ($err === '') {
+			// exports up to 0.4.0-beta.11 contain the PIN in plain text: store it, keep it out of the config.
+			// Newer exports have no PIN: the stored PIN stays as it is.
+			if (isset($new['modem']) && is_array($new['modem']) && array_key_exists('pin', $new['modem'])) {
+				$ipin = clean_pin($new['modem']['pin']);
+				if ($ipin !== '') pin_write($pinfile, $ipin);
+				unset($new['modem']['pin']);
+				if (!$new['modem']) $new['modem'] = new stdClass();
+			}
 			// keep the previous config next to it, in case the wrong file was imported
 			if (is_file($cfgfile)) @copy($cfgfile, "$cfgfile.bak");
 			if (save_cfg($cfgfile, $new)) { $cfg = load_cfg($cfgfile); $notice = $L['IO.IMPORTED']; }

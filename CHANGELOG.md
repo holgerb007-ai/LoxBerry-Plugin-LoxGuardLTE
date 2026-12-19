@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+Erste stabile Version für LoxBerry 4. Fasst die Betas 0.4.0-beta.1 bis beta.11 zusammen und ergänzt:
+- Dienst startet sich selbst neu: ein Fehler in einem Durchlauf wird geloggt (Historie „Interner Fehler“) und der Dienst läuft weiter; endet er trotzdem, startet `loxguard-run.sh` ihn nach 10 s bis 5 min wieder
+- SIM-PIN wird nicht mehr im Klartext gespeichert: eigene Datei `sim_pin.enc` (nur für den LoxBerry-Benutzer lesbar, mit einem Schlüssel aus der Geräte-ID verschlüsselt), nie in der Weboberfläche angezeigt (nur „PIN ist gespeichert“, ändern oder löschen) und nicht mehr exportiert; eine vorhandene PIN aus `pluginconfig.json` (und `.bak`) wird beim ersten Start automatisch übernommen und dort entfernt; Import alter Exporte mit PIN übernimmt sie ebenso
+- Konfigurationsabschnitte mit falschem Typ (z. B. von Hand bearbeitet) fallen auf die Standardwerte zurück statt den Dienst zu stoppen
+
+Wichtigste Neuerungen seit 0.3.2:
+- LoxBerry 4: Design System, SVG-Icon, MQTT-Gateway V2, Log in der LoxBerry-Logverwaltung
+- Gruppen mit Rechten (welche Alarme, darf quittieren), Quittieren nur eigener Alarme
+- Fibocom NL668-EU wird automatisch eingebunden, Modem wird eingeschaltet, SIM-PIN, SMS-Zentrale, SMS über LTE (`AT+CGSMS=3`)
+- Statusseite mit Modem-Modell, Internet-Route und Anlaufzeit nach Neustart
+- Konfiguration im- und exportieren
+
 ## 0.4.0-beta.11
 - Nach Neustart (System, Plugin oder ModemManager): 3 Minuten Anlaufzeit für das Modem; Statusseite zeigt „Modem startet noch“ statt Verdacht „kein Modem gefunden“ (Zustände failed/locked werden weiter sofort gemeldet)
 
