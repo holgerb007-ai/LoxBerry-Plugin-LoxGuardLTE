@@ -5,7 +5,7 @@
 LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. Funktioniert auch, wenn Internet oder Router ausgefallen sind. Der Datenaustausch mit dem Loxone Miniserver läuft über MQTT.
 
 > **Version 0.4.0** für LoxBerry 4.
-> LoxGuard ist eine zusätzliche Alarmierung und ersetzt keine zertifizierte Alarmanlage oder Notrufeinrichtung. SMS können verzögert ankommen oder verloren gehen.
+> LoxGuard ist eine zusätzliche Alarmierung und ersetzt keine zertifizierte Alarmanlage oder Notrufeinrichtung. SMS können verzögert ankommen oder verloren gehen. Nutzung ohne Gewähr und auf eigenes Risiko, siehe [Haftungsausschluss](#haftungsausschluss).
 
 ## Funktionen
 
@@ -53,6 +53,10 @@ Bei der Deinstallation werden udev-Regel und ModemManager-Einstellung wieder ent
 - Über das sudo-Recht für `mmcli` und ModemManager mit `--debug` können Programme des Benutzers loxberry dem Modem Befehle schicken, auch AT-Befehle.
 - SMS werden nur von eingetragenen Nummern angenommen; SMS-Befehle über MQTT kann jeder senden, der am MQTT-Broker angemeldet ist.
 
+## Haftungsausschluss
+
+LoxGuard LTE ist ein privates Open-Source-Projekt und wird kostenlos und ohne jede Gewähr unter der Apache License 2.0 bereitgestellt (siehe Abschnitte 7 und 8 der Lizenz). Es gibt keine Garantie, dass Alarme erkannt oder SMS zugestellt werden: Ausfälle von Mobilfunknetz, Modem, SIM-Karte, Stromversorgung, LoxBerry oder Software sind möglich. LoxGuard ersetzt keine zertifizierte Alarmanlage, Brandmeldeanlage oder Notrufeinrichtung. Installation und Nutzung erfolgen auf eigenes Risiko; der Autor haftet nicht für Schäden, die aus der Nutzung oder einem Ausfall entstehen, soweit das gesetzlich zulässig ist. Der Quellcode ist offen und kann vor dem Einsatz geprüft werden.
+
 ## Lizenz
 
 Apache License 2.0, siehe [LICENSE](LICENSE).
@@ -64,7 +68,7 @@ Apache License 2.0, siehe [LICENSE](LICENSE).
 LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It keeps working when the internet connection or the router is down. Data is exchanged with the Loxone Miniserver via MQTT.
 
 > **Version 0.4.0** for LoxBerry 4.
-> LoxGuard is an additional alerting path and does not replace a certified alarm system or emergency call device. SMS may arrive late or get lost.
+> LoxGuard is an additional alerting path and does not replace a certified alarm system or emergency call device. SMS may arrive late or get lost. Provided without warranty, use at your own risk, see [Disclaimer](#disclaimer).
 
 ### Features
 
@@ -111,6 +115,10 @@ Uninstalling removes the udev rule and the ModemManager setting again; the `/etc
 - The export file contains phone numbers and the SMS centre in plain text: keep it safe.
 - Through the sudo right for `mmcli` and ModemManager with `--debug`, programs of the user loxberry can send commands to the modem, including AT commands.
 - SMS are only accepted from configured numbers; SMS commands via MQTT can be sent by anyone logged in to the MQTT broker.
+
+### Disclaimer
+
+LoxGuard LTE is a private open-source project, provided free of charge and without any warranty under the Apache License 2.0 (see sections 7 and 8 of the license). There is no guarantee that alarms are detected or SMS are delivered: the mobile network, modem, SIM card, power supply, LoxBerry or software can fail. LoxGuard does not replace a certified alarm system, fire alarm system or emergency call device. Installation and use are at your own risk; the author is not liable for any damage resulting from its use or failure, to the extent permitted by law. The source code is open and can be reviewed before use.
 
 ### License
 
