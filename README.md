@@ -32,7 +32,11 @@ Getestet mit Raspberry Pi 5 und zwei Modems: Mcuzone M4GUSB (Modul Fibocom NL668
 
 ## Installation
 
-ZIP-Datei des aktuellen Releases von der [Release-Seite](https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE/releases) herunterladen und in LoxBerry unter *Plugin-Verwaltung → Plugin installieren* hochladen. Updates kommen danach automatisch über die Plugin-Verwaltung.
+Am einfachsten über den **LoxBerry App Store** in der Plugin-Verwaltung (LoxGuard LTE suchen und installieren). Das Plugin ist im [LoxWiki](https://wiki.loxberry.de/plugins/loxguardlte/start) eingetragen und erscheint dadurch im App Store.
+
+Alternativ die ZIP-Datei des aktuellen Releases von der [Release-Seite](https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE/releases) herunterladen und unter *Plugin-Verwaltung → Plugin installieren* hochladen.
+
+Updates kommen in beiden Fällen automatisch über die Plugin-Verwaltung.
 
 Die Installation richtet zusätzlich ein:
 - udev-Regel `/etc/udev/rules.d/77-loxguard-modem.rules` für das Fibocom NL668
@@ -87,7 +91,11 @@ Tested with Raspberry Pi 5 and two modems: Mcuzone M4GUSB (Fibocom NL668-EU modu
 
 ### Installation
 
-Download the ZIP of the latest release from the [releases page](https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE/releases) and upload it in LoxBerry under *Plugin Management → Install plugin*. Updates then arrive through the plugin management.
+The easiest way is the **LoxBerry App Store** in the plugin management (search for LoxGuard LTE and install it). The plugin is listed in the [LoxWiki](https://wiki.loxberry.de/plugins/loxguardlte/start), which makes it appear in the App Store.
+
+Alternatively, download the ZIP of the latest release from the [releases page](https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE/releases) and upload it under *Plugin Management → Install plugin*.
+
+Either way, updates arrive automatically through the plugin management.
 
 The installation also sets up:
 - udev rule `/etc/udev/rules.d/77-loxguard-modem.rules` for the Fibocom NL668
