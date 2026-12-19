@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+- Neu: SIM-Sendeprüfung (Einstellungen → SIM-Sendeprüfung, standardmäßig aus). LoxGuard merkt sich, wann zuletzt eine SMS erfolgreich verschickt wurde (jede SMS zählt, auch Alarme; übersteht Neustarts in `simcheck.json`). Ist das länger als 28 Tage her (einstellbar), geht einmal täglich ab 10 Uhr (einstellbar) eine Test-SMS an eine eigene, separat eingetragene Nummer
+- Neuer eingebauter Alarm `simcheck`: schlägt die Test-SMS oder eine andere SMS fehl, meldet `loxguard/alarm_state/simcheck` = 2 das an den Miniserver; die nächste erfolgreiche SMS beendet ihn. Standardmäßig ohne SMS (Priorität Info), da der SMS-Versand ja gestört ist
+- Neue MQTT-Topics `loxguard/sim/last_sms_ok` (Unix-Zeit), `loxguard/sim/days_since_sms` und `loxguard/sim/test_result` (ok/error)
+- Statusseite: Zeile „SIM-Sendeprüfung“ mit letzter erfolgreicher SMS, letzter Test-SMS und Knopf „Test-SMS jetzt senden“
+
 ## 0.4.0
 Erste stabile Version für LoxBerry 4. Fasst die Betas 0.4.0-beta.1 bis beta.11 zusammen und ergänzt:
 - Dienst startet sich selbst neu: ein Fehler in einem Durchlauf wird geloggt (Historie „Interner Fehler“) und der Dienst läuft weiter; endet er trotzdem, startet `loxguard-run.sh` ihn nach 10 s bis 5 min wieder

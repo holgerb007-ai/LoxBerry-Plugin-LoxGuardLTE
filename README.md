@@ -18,6 +18,7 @@ LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. 
 - Erinnerungen und Quittierung per SMS-Antwort (OK, QUITT oder ACK; nur Gruppen mit Quittierrecht, nur eigene Alarme), per MQTT oder in der Weboberfläche; STATUS per SMS; unbekannte Nummern werden ignoriert
 - Modem-Einrichtung: SIM-PIN, SMS-Zentrale (SMSC), SMS über LTE (`AT+CGSMS=3`), Modem wird automatisch eingeschaltet
 - Statusseite mit Modem, Signal, Netz und Internet-Route; Warnung, wenn die Internet-Route über das Modem läuft
+- SIM-Sendeprüfung (optional): nach 28 Tagen ohne SMS eine Test-SMS an eine eigene Nummer; schlägt das Senden fehl, meldet `loxguard/alarm_state/simcheck` = 2 das per MQTT an den Miniserver
 - Konfiguration als Datei exportieren und wieder importieren
 - Der Dienst startet sich nach einem Fehler selbst neu; `loxguard/status/daemon` meldet `online`/`offline` (im Miniserver überwachbar)
 - Weboberfläche und SMS auf Deutsch und Englisch (SMS-Sprache einstellbar)
@@ -81,6 +82,7 @@ LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It 
 - Reminders and acknowledgement by SMS reply (OK, QUITT or ACK; only groups with the acknowledge right, only for alarms the sender receives), via MQTT or in the web interface; STATUS by SMS; unknown numbers are ignored
 - Modem setup: SIM PIN, SMS centre (SMSC), SMS over LTE (`AT+CGSMS=3`), the modem is switched on automatically
 - Status page with modem, signal, network and internet route; warning if the internet route runs over the modem
+- SIM send check (optional): after 28 days without SMS, a test SMS to a separate number; if sending fails, `loxguard/alarm_state/simcheck` = 2 reports it to the Miniserver via MQTT
 - Export the configuration to a file and import it again
 - The service restarts itself after an error; `loxguard/status/daemon` reports `online`/`offline` (can be watched by the Miniserver)
 - Web interface and SMS in German and English (SMS language configurable)

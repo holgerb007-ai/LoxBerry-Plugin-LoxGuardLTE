@@ -6,7 +6,8 @@
       "mqttgateway": "MQTT-Gateway",
       "healthcheck": "LoxBerry-Systemcheck",
       "voltage": "Stromversorgung",
-      "modem": "LTE-Modem"
+      "modem": "LTE-Modem",
+      "simcheck": "SIM-Sendeprüfung"
     },
     "text": {
       "internet": "Internet ausgefallen seit {since} ({cause}).",
@@ -14,7 +15,8 @@
       "mqttgateway": "LoxBerry MQTT-Gateway reagiert nicht seit {since}. Loxone-Befehle kommen nicht an.",
       "healthcheck": "LoxBerry-Systemcheck meldet Fehler: {detail}",
       "voltage": "Unterspannung am LoxBerry erkannt. Netzteil/Wandler prüfen.",
-      "modem": "LTE-Modem gestört: {detail}"
+      "modem": "LTE-Modem gestört: {detail}",
+      "simcheck": "SMS-Versand gestört: {detail}"
     },
     "clear_text": {
       "internet": "Internet wieder da nach {duration}.",
@@ -22,7 +24,8 @@
       "mqttgateway": "MQTT-Gateway läuft wieder.",
       "healthcheck": "",
       "voltage": "",
-      "modem": ""
+      "modem": "",
+      "simcheck": ""
     },
     "combined": "Hausnetz gestört seit {since}: weder Internet noch Miniserver erreichbar.",
     "ack_hint": "Antwort OK = quittieren.",
@@ -42,7 +45,9 @@
     "no_address": "keine Adresse",
     "errors": "{n} Fehler",
     "not_allowed": "Du darfst keine Alarme quittieren.",
-    "no_open_own": "Kein offener Alarm, den du quittieren darfst."
+    "no_open_own": "Kein offener Alarm, den du quittieren darfst.",
+    "simcheck_test": "SIM-Test: Der SMS-Versand funktioniert. Letzte SMS vor {days} Tagen.",
+    "simcheck_no_number": "keine Nummer für die Test-SMS eingetragen"
   },
   "en": {
     "names": {
@@ -51,7 +56,8 @@
       "mqttgateway": "MQTT gateway",
       "healthcheck": "LoxBerry health check",
       "voltage": "Power supply",
-      "modem": "LTE modem"
+      "modem": "LTE modem",
+      "simcheck": "SIM send check"
     },
     "text": {
       "internet": "Internet down since {since} ({cause}).",
@@ -59,7 +65,8 @@
       "mqttgateway": "LoxBerry MQTT gateway not responding since {since}. Loxone commands do not get through.",
       "healthcheck": "LoxBerry health check reports errors: {detail}",
       "voltage": "Under-voltage detected on LoxBerry. Check power supply/converter.",
-      "modem": "LTE modem problem: {detail}"
+      "modem": "LTE modem problem: {detail}",
+      "simcheck": "Sending SMS fails: {detail}"
     },
     "clear_text": {
       "internet": "Internet back after {duration}.",
@@ -67,7 +74,8 @@
       "mqttgateway": "MQTT gateway running again.",
       "healthcheck": "",
       "voltage": "",
-      "modem": ""
+      "modem": "",
+      "simcheck": ""
     },
     "combined": "Home network down since {since}: neither internet nor Miniserver reachable.",
     "ack_hint": "Reply OK to acknowledge.",
@@ -87,6 +95,8 @@
     "no_address": "no address",
     "errors": "{n} errors",
     "not_allowed": "You are not allowed to acknowledge alarms.",
-    "no_open_own": "No open alarm you are allowed to acknowledge."
+    "no_open_own": "No open alarm you are allowed to acknowledge.",
+    "simcheck_test": "SIM test: sending SMS works. Last SMS {days} days ago.",
+    "simcheck_no_number": "no number set for the test SMS"
   }
 }
