@@ -4,8 +4,8 @@
 
 LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. Funktioniert auch, wenn Internet oder Router ausgefallen sind. Der Datenaustausch mit dem Loxone Miniserver läuft über MQTT.
 
-> **Status: in Entwicklung (v0.4.0-beta.6).** Noch nicht für den Produktivbetrieb geeignet.
-> LoxGuard ersetzt keine zertifizierte Alarmanlage oder Notrufeinrichtung.
+> **Version 0.4.0** für LoxBerry 4.
+> LoxGuard ist eine zusätzliche Alarmierung und ersetzt keine zertifizierte Alarmanlage oder Notrufeinrichtung. SMS können verzögert ankommen oder verloren gehen.
 
 ## Funktionen
 
@@ -16,6 +16,10 @@ LoxBerry-4-Plugin für Notfall-Alarmierung per SMS über ein eigenes LTE-Modem. 
 - Bis zu 100 Empfänger, nach Priorität durchnummeriert; ein wichtigerer Alarm unterbricht einen laufenden Versand
 - Gruppen mit Rechten: welche Alarme eine Gruppe bekommt und ob sie quittieren darf
 - Erinnerungen und Quittierung per SMS-Antwort (OK, QUITT oder ACK; nur Gruppen mit Quittierrecht, nur eigene Alarme), per MQTT oder in der Weboberfläche; STATUS per SMS; unbekannte Nummern werden ignoriert
+- Modem-Einrichtung: SIM-PIN, SMS-Zentrale (SMSC), SMS über LTE (`AT+CGSMS=3`), Modem wird automatisch eingeschaltet
+- Statusseite mit Modem, Signal, Netz und Internet-Route; Warnung, wenn die Internet-Route über das Modem läuft
+- Konfiguration als Datei exportieren und wieder importieren
+- Der Dienst startet sich nach einem Fehler selbst neu; `loxguard/status/daemon` meldet `online`/`offline` (im Miniserver überwachbar)
 - Weboberfläche und SMS auf Deutsch und Englisch (SMS-Sprache einstellbar)
 
 ## Hardware
@@ -28,7 +32,22 @@ Getestet wird mit Raspberry Pi 5 + Mcuzone M4GUSB (Modul NL668-EU, USB). Jedes M
 
 ## Installation
 
-Repository als ZIP herunterladen und in LoxBerry unter *Plugin-Verwaltung → Plugin installieren* hochladen. Nach der Veröffentlichung erfolgt die Installation über den LoxBerry-4-App-Store.
+ZIP-Datei des aktuellen Releases von der [Release-Seite](https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE/releases) herunterladen und in LoxBerry unter *Plugin-Verwaltung → Plugin installieren* hochladen. Updates kommen danach automatisch über die Plugin-Verwaltung.
+
+Die Installation richtet zusätzlich ein:
+- udev-Regel `/etc/udev/rules.d/77-loxguard-modem.rules` für das Fibocom NL668
+- ModemManager läuft mit `--debug` (`/etc/systemd/system/ModemManager.service.d/loxguard.conf`), damit LoxGuard `AT+CGSMS=3` setzen kann; das Log-Level bleibt WARN
+- sudo-Recht für `mmcli` für den Benutzer loxberry
+- fehlt der Hostname in `/etc/hosts` (DietPi), wird er eingetragen
+
+Bei der Deinstallation werden udev-Regel und ModemManager-Einstellung wieder entfernt; der `/etc/hosts`-Eintrag bleibt, weil sudo ihn braucht.
+
+## Sicherheit
+
+- Die SIM-PIN steht nicht in der Konfiguration, sondern verschlüsselt in `sim_pin.enc` (nur für den Benutzer loxberry lesbar). Sie wird in der Weboberfläche nie angezeigt und nicht exportiert. Der Schlüssel stammt aus der Geräte-ID (`/etc/machine-id`): die Datei allein, etwa in einer Kopie des Konfigurationsordners, verrät die PIN nicht. Wer vollen Zugriff auf den LoxBerry hat, kann sie aber lesen, weil der Dienst sie zum Entsperren braucht. Nach einem Umzug auf ein anderes Gerät die PIN neu eingeben.
+- Die Exportdatei enthält Telefonnummern und SMS-Zentrale im Klartext: sicher aufbewahren.
+- Über das sudo-Recht für `mmcli` und ModemManager mit `--debug` können Programme des Benutzers loxberry dem Modem Befehle schicken, auch AT-Befehle.
+- SMS werden nur von eingetragenen Nummern angenommen; SMS-Befehle über MQTT kann jeder senden, der am MQTT-Broker angemeldet ist.
 
 ## Lizenz
 
@@ -40,8 +59,8 @@ Apache License 2.0, siehe [LICENSE](LICENSE).
 
 LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It keeps working when the internet connection or the router is down. Data is exchanged with the Loxone Miniserver via MQTT.
 
-> **Status: in development (v0.4.0-beta.6).** Not yet ready for production use.
-> LoxGuard does not replace a certified alarm system or emergency call device.
+> **Version 0.4.0** for LoxBerry 4.
+> LoxGuard is an additional alerting path and does not replace a certified alarm system or emergency call device. SMS may arrive late or get lost.
 
 ### Features
 
@@ -52,6 +71,10 @@ LoxBerry 4 plugin for emergency alerts by SMS through a dedicated LTE modem. It 
 - Up to 100 recipients, numbered by priority; a more important alarm interrupts a running send-out
 - Groups with rights: which alarms a group receives and whether it may acknowledge
 - Reminders and acknowledgement by SMS reply (OK, QUITT or ACK; only groups with the acknowledge right, only for alarms the sender receives), via MQTT or in the web interface; STATUS by SMS; unknown numbers are ignored
+- Modem setup: SIM PIN, SMS centre (SMSC), SMS over LTE (`AT+CGSMS=3`), the modem is switched on automatically
+- Status page with modem, signal, network and internet route; warning if the internet route runs over the modem
+- Export the configuration to a file and import it again
+- The service restarts itself after an error; `loxguard/status/daemon` reports `online`/`offline` (can be watched by the Miniserver)
 - Web interface and SMS in German and English (SMS language configurable)
 
 ### Hardware
@@ -64,7 +87,22 @@ Tested with Raspberry Pi 5 + Mcuzone M4GUSB (NL668-EU module, USB). Any modem su
 
 ### Installation
 
-Download the repository as ZIP and upload it in LoxBerry under *Plugin Management → Install plugin*. Once published, it will be available in the LoxBerry 4 App Store.
+Download the ZIP of the latest release from the [releases page](https://github.com/holgerb007-ai/LoxBerry-Plugin-LoxGuardLTE/releases) and upload it in LoxBerry under *Plugin Management → Install plugin*. Updates then arrive through the plugin management.
+
+The installation also sets up:
+- udev rule `/etc/udev/rules.d/77-loxguard-modem.rules` for the Fibocom NL668
+- ModemManager runs with `--debug` (`/etc/systemd/system/ModemManager.service.d/loxguard.conf`) so LoxGuard can set `AT+CGSMS=3`; the log level stays at WARN
+- sudo right for `mmcli` for the user loxberry
+- if the host name is missing in `/etc/hosts` (DietPi), it is added
+
+Uninstalling removes the udev rule and the ModemManager setting again; the `/etc/hosts` entry stays because sudo needs it.
+
+### Security
+
+- The SIM PIN is not kept in the configuration but encrypted in `sim_pin.enc` (readable only by the user loxberry). It is never shown in the web interface and not exported. The key comes from the device ID (`/etc/machine-id`): the file alone, e.g. in a copy of the config folder, does not reveal the PIN. Anyone with full access to the LoxBerry can still read it, because the service needs it to unlock the SIM. After moving to another device, enter the PIN again.
+- The export file contains phone numbers and the SMS centre in plain text: keep it safe.
+- Through the sudo right for `mmcli` and ModemManager with `--debug`, programs of the user loxberry can send commands to the modem, including AT commands.
+- SMS are only accepted from configured numbers; SMS commands via MQTT can be sent by anyone logged in to the MQTT broker.
 
 ### License
 
