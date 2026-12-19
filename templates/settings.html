@@ -82,6 +82,20 @@
     <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="modem_ps" value="1" <?= cv($mc, 'sms_via_ps', true) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
   <div class="lb-form-help hint"><?= h($L['SET.MODEM_PS_HELP']) ?></div>
 </div>
+<div class="lb-card">
+  <h2><?= h($L['SET.SIM_TITLE']) ?></h2>
+  <?php $sc = isset($cfg['simcheck']) ? $cfg['simcheck'] : array(); ?>
+  <p><?= h($L['SET.SIM_HELP']) ?></p>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.SIM_ENABLED']) ?></label>
+    <div class="lb-form-field"><label class="lb-toggle"><input type="checkbox" name="sim_enabled" value="1" <?= cv($sc, 'enabled', false) ? 'checked' : '' ?>><span class="lb-toggle-slider"></span></label></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.SIM_NUMBER']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="text" inputmode="tel" name="sim_number" value="<?= h(cv($sc, 'number', '')) ?>" placeholder="+4917012345678"></div></div>
+  <div class="lb-form-help hint"><?= h($L['SET.SIM_NUMBER_HELP']) ?></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.SIM_DAYS']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="number" min="1" name="sim_days" value="<?= h(cv($sc, 'days', 28)) ?>"></div></div>
+  <div class="lb-form-row"><label class="lb-form-label"><?= h($L['SET.SIM_HOUR']) ?></label>
+    <div class="lb-form-field"><input class="lb-input" type="number" min="0" max="23" name="sim_hour" value="<?= h(cv($sc, 'hour', 10)) ?>"></div></div>
+</div>
 <button class="lb-btn lb-btn-primary" type="submit"><?= h($L['UI.SAVE']) ?></button>
 </form>
 

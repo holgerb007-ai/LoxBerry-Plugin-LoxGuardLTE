@@ -42,6 +42,7 @@ DATA_DIR = os.environ.get("LOXGUARD_DATA", os.path.join(LBHOMEDIR, "data/plugins
 OUTBOX = os.path.join(DATA_DIR, "outbox")
 STATUS_FILE = os.path.join(DATA_DIR, "status.json")
 HISTORY_FILE = os.path.join(DATA_DIR, "history.jsonl")
+SIMCHECK_FILE = os.path.join(DATA_DIR, "simcheck.json")
 LOG_DIR = os.environ.get("LOXGUARD_LOG", os.path.join(LBHOMEDIR, "log/plugins", PLUGIN))
 PIN_FILE = os.path.join(os.path.dirname(CONFIG_FILE), "sim_pin.enc")
 MMCLI = os.environ.get("LOXGUARD_MMCLI", "sudo /usr/bin/mmcli").split()
@@ -68,6 +69,9 @@ BUILTIN = {
                     sms=True, clear_sms=False),
     "modem": dict(_B, priority="info", confirm_seconds=600, stable_seconds=60, cooldown_seconds=3600,
                   sms=False, clear_sms=False),
+    # SMS sending failed (monthly test SMS or any other SMS): mainly for the Miniserver via MQTT
+    "simcheck": dict(_B, priority="info", confirm_seconds=0, stable_seconds=0, cooldown_seconds=86400,
+                     sms=False, clear_sms=False),
 }
 CUSTOM_DEFAULTS = {"priority": "kritisch", "confirm_seconds": 0, "stable_seconds": 0, "cooldown_seconds": 900,
                    "reminder_seconds": 0, "sms": True, "clear_sms": False, "groups": [], "enabled": True,
@@ -99,6 +103,9 @@ DEFAULTS = {
     # modem: switch on a "disabled" modem automatically, optional SMS centre number
     # (e.g. o2 Germany +491760000443). The SIM PIN is not kept here but in sim_pin.enc.
     "modem": {"auto_enable": True, "smsc": "", "sms_via_ps": True},
+    # SIM send check (off by default): if no SMS went out successfully for `days` days, send one
+    # test SMS to `number` (checked once a day from `hour` o'clock).
+    "simcheck": {"enabled": False, "days": 28, "hour": 10, "number": ""},
 }
 
 
@@ -345,6 +352,32 @@ def history(event, **kw):
                 fh.writelines(lines)
     except OSError as exc:
         log.error("history: %s", exc)
+
+
+def load_simcheck():
+    """State of the SIM send check. On the first start the last successful SMS is taken
+    from the history; without one the 4 weeks start counting now."""
+    try:
+        with open(SIMCHECK_FILE, encoding="utf-8") as fh:
+            st = json.load(fh)
+        if isinstance(st, dict) and st.get("last_ok"):
+            return st
+    except (OSError, ValueError):
+        pass
+    last = None
+    try:
+        with open(HISTORY_FILE, encoding="utf-8") as fh:
+            for line in fh:
+                if '"sms_ok"' in line:
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue
+                    if e.get("event") == "sms_ok":
+                        last = e.get("t") or last
+    except OSError:
+        pass
+    return {"last_ok": int(last or time.time()), "last_test": None, "result": "", "fault": "", "checked_day": ""}
 
 
 # ==========================================================================
@@ -680,6 +713,7 @@ class LoxGuard:
         self.cgsms_checked = (None, 0)     # (modem index, time) of the last AT+CGSMS check
         self.started = time.monotonic()
         self.next_check = 0
+        self.sim = load_simcheck()          # SIM send check: last successful SMS, test result
         self.mqtt = Mqtt(self.cfg["mqtt"]["base_topic"], self.on_mqtt)
 
     # ---------------------------------------------------------- config
@@ -820,11 +854,69 @@ class LoxGuard:
             self.sent_total += 1
             self.last_sms = time.strftime("%d.%m. %H:%M") + f" {r.get('name')}: {text}"
         history("sms_ok" if ok else "sms_error", name=r.get("name"), reason=job["reason"], text=text, error=err)
+        self.sim_result(ok, job["reason"], err)
         p = self.mqtt.publish
         p("sms/result", f"{'ok' if ok else 'error'} {r.get('name')}", retain=False)
         p("sms/last", self.last_sms)
         p("sms/sent_total", self.sent_total)
         p("sms/queue", len(self.queue))
+
+    # ---------------------------------------------------------- SIM send check
+    def sim_save(self):
+        try:
+            atomic_write_json(SIMCHECK_FILE, self.sim)
+        except OSError as exc:
+            log.error("cannot write %s: %s", SIMCHECK_FILE, exc)
+
+    def sim_result(self, ok, reason, err=""):
+        """Every SMS counts: a sent one proves the SIM works, a failed one raises 'simcheck'."""
+        if ok:
+            self.sim["last_ok"] = int(time.time())
+            self.sim["fault"] = ""
+        else:
+            self.sim["fault"] = err or "error"
+        if reason == "simcheck":
+            self.sim["result"] = "ok" if ok else "error"
+        self.sim_save()
+
+    def sim_days(self):
+        return int((time.time() - float(self.sim.get("last_ok") or time.time())) // 86400)
+
+    def sim_test(self, manual=False):
+        """Queue one test SMS to the number set for the SIM check."""
+        number = re.sub(r"[^0-9+]", "", str(self.cfg["simcheck"].get("number") or ""))
+        rcpts = [{"name": number, "number": number, "order": 0}] if re.fullmatch(r"\+?[0-9]{3,20}", number) else []
+        self.sim["last_test"] = int(time.time())
+        if not rcpts:
+            log.warning("SIM check: no valid number for the test SMS")
+            self.sim["result"] = "error"
+            self.sim["fault"] = self.t("simcheck_no_number")
+            history("simcheck", result="no_recipient", manual=manual)
+            self.sim_save()
+            return
+        log.info("SIM check: test SMS to %s (last SMS %d days ago)", rcpts[0].get("name"), self.sim_days())
+        history("simcheck", result="test", name=rcpts[0].get("name"), manual=manual)
+        self.sim_save()
+        self.enqueue("simcheck", "info", rcpts[:1], self.t("simcheck_test", days=self.sim_days()), count_event=False)
+
+    def sim_daily(self):
+        """Once a day (from the configured hour): test SMS if nothing went out for `days` days,
+        or the last SMS failed."""
+        sc = self.cfg["simcheck"]
+        try:
+            days = float(sc.get("days") or 0)
+            hour = min(23, max(0, int(sc.get("hour") or 0)))
+        except (TypeError, ValueError):
+            days, hour = 28, 10
+        lt = time.localtime()
+        today = time.strftime("%Y-%m-%d", lt)
+        if not sc.get("enabled") or days <= 0 or lt.tm_hour < hour or self.sim.get("checked_day") == today:
+            return
+        self.sim["checked_day"] = today
+        if time.time() - float(self.sim.get("last_ok") or 0) >= days * 86400 or self.sim.get("fault"):
+            self.sim_test()
+        else:
+            self.sim_save()
 
     # ---------------------------------------------------------- MQTT input
     def on_mqtt(self, topic, payload):
@@ -1105,6 +1197,11 @@ class LoxGuard:
             text = self.cfg["messages"]["combined"].format(since=hhmm(since))
             self.enqueue("hausnetz", "normal", self.recipients(priority="normal"), text)
 
+        # SMS sending: last test SMS or any other SMS failed
+        # (only while the SIM check is switched on)
+        sim_fault = bool(self.cfg["simcheck"].get("enabled") and self.sim.get("fault"))
+        actions["simcheck"] = self.observe("simcheck", sim_fault, str(self.sim.get("fault") or ""))
+
         for aid, action in actions.items():
             if action:
                 self.fire(aid, action)
@@ -1207,6 +1304,9 @@ class LoxGuard:
         p("heartbeat", int(time.time()))
         for k in ("state", "signal", "operator", "access_tech"):
             p("modem/" + k, self.modem.get(k))
+        p("sim/last_sms_ok", int(self.sim.get("last_ok") or 0))
+        p("sim/days_since_sms", self.sim_days())
+        p("sim/test_result", self.sim.get("result") or "")
         try:
             atomic_write_json(STATUS_FILE, {
                 "time": int(time.time()),
@@ -1217,6 +1317,9 @@ class LoxGuard:
                 "last_sms": self.last_sms, "sent_total": self.sent_total, "queue": len(self.queue),
                 "mqtt": self.mqtt.connected, "route_via_modem": self.route_via_modem, "route_iface": self.route_iface, "miniserver_internet": self.ms_internet,
                 "miniserver_seen": int(self.ms_seen) if self.ms_seen else None,
+                "sim": {"last_ok": self.sim.get("last_ok"), "last_test": self.sim.get("last_test"),
+                        "result": self.sim.get("result"), "fault": self.sim.get("fault"),
+                        "enabled": bool(self.cfg["simcheck"].get("enabled")), "days": self.cfg["simcheck"].get("days")},
             })
         except OSError as exc:
             log.error("cannot write status: %s", exc)
@@ -1229,6 +1332,9 @@ class LoxGuard:
                     job = json.load(fh)
                 if job.get("ack"):
                     self.acknowledge(None if job["ack"] == "all" else job["ack"], self.t("web"))
+                    continue
+                if job.get("simcheck"):
+                    self.sim_test(manual=True)
                     continue
                 to = job.get("to") or None
                 rcpts = self.recipients(names=to) if to else self.recipients(priority="normal")
@@ -1270,6 +1376,7 @@ class LoxGuard:
         if time.time() >= self.next_check:
             # set first, so a failing check does not run again right away
             self.next_check = time.time() + 30
+            self.sim_daily()
             self.run_checks()
             self.check_incoming()
             self.publish_status()

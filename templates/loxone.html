@@ -19,6 +19,9 @@
     <tr><td><code><?= h($base) ?>/status/internet</code></td><td>1 = online, 0 = offline</td></tr>
     <tr><td><code><?= h($base) ?>/status/outage_seconds</code></td><td><?= h($L['LOX.OUTAGE']) ?></td></tr>
     <tr><td><code><?= h($base) ?>/modem/signal</code></td><td><?= h($L['LOX.SIGNAL']) ?></td></tr>
+    <tr><td><code><?= h($base) ?>/alarm_state/simcheck</code></td><td><?= h($L['LOX.SIMCHECK']) ?></td></tr>
+    <tr><td><code><?= h($base) ?>/sim/days_since_sms</code> · <code><?= h($base) ?>/sim/last_sms_ok</code></td><td><?= h($L['LOX.SIM_DAYS']) ?></td></tr>
+    <tr><td><code><?= h($base) ?>/sim/test_result</code></td><td><?= h($L['LOX.SIM_RESULT']) ?></td></tr>
     <tr><td><code><?= h($base) ?>/sms/sent_total</code> · <code><?= h($base) ?>/sms/queue</code></td><td><?= h($L['LOX.SENT']) ?></td></tr>
     <tr><td><code><?= h($base) ?>/heartbeat</code> · <code><?= h($base) ?>/status/daemon</code></td><td><?= h($L['LOX.HEARTBEAT']) ?></td></tr>
   </table>

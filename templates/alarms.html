@@ -7,6 +7,7 @@ $BD = array(
   'healthcheck' => array('priority' => 'info', 'confirm_seconds' => 0, 'stable_seconds' => 0, 'cooldown_seconds' => 86400, 'sms' => false, 'clear_sms' => false),
   'voltage' => array('priority' => 'info', 'confirm_seconds' => 90, 'stable_seconds' => 600, 'cooldown_seconds' => 3600, 'sms' => true, 'clear_sms' => false),
   'modem' => array('priority' => 'info', 'confirm_seconds' => 600, 'stable_seconds' => 60, 'cooldown_seconds' => 3600, 'sms' => false, 'clear_sms' => false),
+  'simcheck' => array('priority' => 'info', 'confirm_seconds' => 0, 'stable_seconds' => 0, 'cooldown_seconds' => 86400, 'sms' => false, 'clear_sms' => false),
 );
 $new = array('id' => '', 'name' => '', 'priority' => 'kritisch', 'confirm_seconds' => 0, 'stable_seconds' => 0, 'cooldown_seconds' => 900, 'reminder_seconds' => 0, 'sms' => true, 'clear_sms' => false, 'enabled' => true, 'groups' => array(), 'text' => '', 'clear_text' => '', 'builtin' => false, 'def_name' => '', 'def_text' => $L['ALM.EX_TEXT'], 'def_clear' => '');
 $rows = array();

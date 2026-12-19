@@ -12,7 +12,7 @@ $outbox = "$lbpdatadir/outbox";
 $notice = "";
 $MAX_RECIPIENTS = 100;
 $PRIOS = array('kritisch', 'normal', 'info');
-$BUILTIN = array('internet', 'miniserver', 'mqttgateway', 'healthcheck', 'voltage', 'modem');
+$BUILTIN = array('internet', 'miniserver', 'mqttgateway', 'healthcheck', 'voltage', 'modem', 'simcheck');
 
 function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES); }
 function load_cfg($f) { $c = json_decode(@file_get_contents($f), true); return is_array($c) ? $c : array(); }
@@ -131,7 +131,7 @@ if (isset($_GET['export'])) {
 	exit;
 }
 // Import: returns the config to save, or an error key from [IO]
-$CFG_OBJECTS = array('checks', 'builtin', 'messages', 'limits', 'ack', 'mqtt', 'modem');
+$CFG_OBJECTS = array('checks', 'builtin', 'messages', 'limits', 'ack', 'mqtt', 'modem', 'simcheck');
 $CFG_LISTS = array('alarms', 'recipients', 'groups');
 function is_list_arr($a) { return is_array($a) && ($a === array() || array_keys($a) === range(0, count($a) - 1)); }
 function import_cfg($raw, &$err) {
@@ -215,6 +215,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		unset($cfg['modem']['pin']);
 		$smsc = preg_replace('/[^0-9+]/', '', post('modem_smsc'));
 		$cfg['modem']['smsc'] = preg_match('/^\+?[0-9]{3,20}$/', $smsc) ? $smsc : '';
+		$cfg['simcheck']['enabled'] = post('sim_enabled') === '1';
+		$cfg['simcheck']['days'] = max(1, (int)post('sim_days', 28));
+		$cfg['simcheck']['hour'] = min(23, max(0, (int)post('sim_hour', 10)));
+		$simnr = preg_replace('/[^0-9+]/', '', post('sim_number'));
+		$cfg['simcheck']['number'] = preg_match('/^\+?[0-9]{3,20}$/', $simnr) ? $simnr : '';
 		$topic = trim(preg_replace('/[^A-Za-z0-9_\/-]/', '', post('mqtt_base', 'loxguard')), '/');
 		$cfg['mqtt']['base_topic'] = $topic !== '' ? $topic : 'loxguard';
 		$notice = save_cfg($cfgfile, $cfg) && $pin_ok ? $L['UI.SAVED'] : $L['UI.SAVE_ERROR'];
@@ -288,6 +293,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	} elseif ($action === 'testsms') {
 		if (post('test_text') !== '')
 			$notice = drop_job($outbox, array('reason' => 'test', 'text' => post('test_text'), 'to' => post('test_to') !== '' ? array(post('test_to')) : null)) ? $L['UI.TEST_QUEUED'] : $L['UI.SAVE_ERROR'];
+		$form = 'status';
+	} elseif ($action === 'simcheck') {
+		$notice = drop_job($outbox, array('simcheck' => 1)) ? $L['UI.TEST_QUEUED'] : $L['UI.SAVE_ERROR'];
 		$form = 'status';
 	} elseif ($action === 'ack') {
 		$notice = drop_job($outbox, array('ack' => post('ack_id', 'all'))) ? $L['UI.ACK_QUEUED'] : $L['UI.SAVE_ERROR'];
